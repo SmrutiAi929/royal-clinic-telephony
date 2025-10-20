@@ -33,8 +33,8 @@ class AudioProcessor:
         print(f"   OpenAI: {openai_sr}Hz")
         print(f"   Upsampling ratio: {self.resample_ratio_up}x")
         print(f"   Downsampling ratio: {self.resample_ratio_down:.3f}x")
-        print(f"   Method: librosa (kaiser_fast)")
-        print(f"   Anti-distortion: 95% gain + rounding")
+        print(f"   Method: librosa (linear - smoothest)")
+        print(f"   Anti-distortion: 90% gain + rounding")
     
     def int16_to_float32(self, samples: np.ndarray) -> np.ndarray:
         """
@@ -58,8 +58,8 @@ class AudioProcessor:
         Returns:
             numpy array of int16 samples
         """
-        # Apply slight gain reduction to prevent clipping/distortion (0.95 = 95% volume)
-        samples = samples * 0.95
+        # Apply gentle gain reduction to prevent clipping/distortion (0.90 = 90% volume)
+        samples = samples * 0.90
         
         # Clip to prevent overflow
         samples = np.clip(samples, -1.0, 1.0)
@@ -86,13 +86,13 @@ class AudioProcessor:
         # Convert to float32
         samples_float = self.int16_to_float32(samples_8k)
         
-        # Resample using librosa with balanced quality (kaiser_fast = good quality, less aggressive)
-        # This reduces potential distortion from over-aggressive filtering
+        # Resample using librosa with linear interpolation (smoothest, no ringing artifacts)
+        # This provides the cleanest sound for voice
         samples_24k_float = librosa.resample(
             samples_float,
             orig_sr=self.telephony_sr,
             target_sr=self.openai_sr,
-            res_type='kaiser_fast'
+            res_type='linear'
         )
         
         # Convert back to int16
@@ -119,13 +119,13 @@ class AudioProcessor:
         # Convert to float32
         samples_float = self.int16_to_float32(samples_24k)
         
-        # Resample using librosa with balanced quality (kaiser_fast = good quality, less aggressive)
-        # This reduces potential distortion from over-aggressive filtering
+        # Resample using librosa with linear interpolation (smoothest, no ringing artifacts)
+        # This provides the cleanest sound for voice
         samples_8k_float = librosa.resample(
             samples_float,
             orig_sr=self.openai_sr,
             target_sr=self.telephony_sr,
-            res_type='kaiser_fast'
+            res_type='linear'
         )
         
         # Convert back to int16

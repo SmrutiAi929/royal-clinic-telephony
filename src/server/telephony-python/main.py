@@ -445,6 +445,11 @@ async def handle_client(websocket, path):
                     sessions[ucid] = session
                     print(f"[{ucid}] 🎬 Call started")
                 
+                elif event == "stop" or event == "end" or event == "close":
+                    # Client is ending the call
+                    print(f"[{ucid}] 📞 Call ended by client (event: {event})")
+                    break  # Exit the message loop to trigger cleanup
+                
                 elif event == "media" and msg.get("data"):
                     samples = msg["data"].get("samples", [])
                     if samples and session.openai_ws:
@@ -464,15 +469,33 @@ async def handle_client(websocket, path):
                 print(f"[{ucid}] ❌ Error processing client message: {e}")
         
     except websockets.exceptions.ConnectionClosed:
-        print(f"[{ucid}] 🔌 Connection closed")
+        print(f"[{ucid}] 🔌 Connection closed by client")
+    except Exception as e:
+        print(f"[{ucid}] ❌ Unexpected error in client handler: {e}")
     finally:
-        # Cleanup
+        # Cleanup - this ALWAYS runs when connection ends
         session.connected = False
+        
+        # Close OpenAI WebSocket if still open
+        if session.openai_ws and not session.openai_ws.closed:
+            try:
+                await session.openai_ws.close()
+                print(f"[{ucid}] 🤖 Closed OpenAI connection")
+            except:
+                pass
+        
+        # Cancel OpenAI task if still running
+        if 'openai_task' in locals() and not openai_task.done():
+            openai_task.cancel()
+        
         print(f"[{ucid}] ⏱️  Total call duration: {session.get_duration()}ms")
         
         # Save transcript
-        if session.transcripts:
+        if session.transcripts or session.rich_transcript:
             save_transcript(session)
+            print(f"[{ucid}] 💾 Transcript saved")
+        else:
+            print(f"[{ucid}] ⚠️  No transcript to save")
         
         # Remove from sessions
         if ucid in sessions:
