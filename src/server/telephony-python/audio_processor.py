@@ -193,8 +193,13 @@ class AudioProcessor:
         # Convert to numpy array (24kHz int16)
         samples_24k = np.frombuffer(audio_bytes, dtype=np.int16)
         
+        # Debug: Log sample counts
+        print(f"🔊 Output audio: {len(samples_24k)} samples @ 24kHz → downsampling to 8kHz")
+        
         # Downsample to 8kHz
         samples_8k = self.downsample_24k_to_8k(samples_24k)
+        
+        print(f"🔊 Downsampled: {len(samples_8k)} samples @ 8kHz (ratio: {len(samples_24k)/len(samples_8k):.2f}:1)")
         
         # Apply fade to prevent clicks
         samples_8k = self.apply_fade(samples_8k)
