@@ -355,11 +355,18 @@ async def handle_openai_connection(session: Session):
                         # Process audio: 24kHz → 8kHz with librosa
                         samples_8k = audio_processor.process_output_audio(audio_b64)
                         
-                        # Send to telephony client
+                        # Send to telephony client with complete metadata (matching TypeScript format)
                         payload = {
                             "event": "media",
+                            "type": "media",
+                            "ucid": ucid,
                             "data": {
-                                "samples": samples_8k
+                                "samples": samples_8k,
+                                "bitsPerSample": 16,
+                                "sampleRate": 8000,      # CRITICAL: Tell Waybeo this is 8kHz audio!
+                                "channelCount": 1,
+                                "numberOfFrames": len(samples_8k),
+                                "type": "data"
                             }
                         }
                         
