@@ -45,6 +45,7 @@ class Session:
         self.rich_transcript = []
         self.start_time = time.time()
         self.connected = True
+        self.transcript_saved = False  # Track if transcript was already saved (e.g., during transfer)
         
         print(f"[{ucid}] 📞 New session created")
     
@@ -196,6 +197,7 @@ async def execute_waybeo_transfer(ucid: str, reason: str, session: Session = Non
         # SAVE TRANSCRIPT BEFORE TRANSFERRING (like TypeScript version)
         if session and (session.transcripts or session.rich_transcript):
             save_transcript(session)
+            session.transcript_saved = True  # Mark as saved to prevent duplicate save in cleanup
             print(f"[{ucid}] 💾 Transcript saved before transfer")
         
         # Wait 5 seconds for agent to finish speaking
@@ -533,11 +535,20 @@ async def handle_client(websocket, path):
                 
             except json.JSONDecodeError:
                 print(f"[{ucid}] ⚠️  Invalid JSON from client")
+            except websockets.exceptions.ConnectionClosed as e:
+                # Suppress normal close (code 1000) - not an error
+                if e.code != 1000:
+                    print(f"[{ucid}] ⚠️  Connection closed during message processing: {e.code} {e.reason}")
+                break  # Exit the message loop
             except Exception as e:
                 print(f"[{ucid}] ❌ Error processing client message: {e}")
         
-    except websockets.exceptions.ConnectionClosed:
-        print(f"[{ucid}] 🔌 Connection closed by client")
+    except websockets.exceptions.ConnectionClosed as e:
+        # Suppress normal close (code 1000) - not an error
+        if e.code == 1000:
+            print(f"[{ucid}] 🔌 Connection closed normally")
+        else:
+            print(f"[{ucid}] 🔌 Connection closed: {e.code} {e.reason}")
     except Exception as e:
         print(f"[{ucid}] ❌ Unexpected error in client handler: {e}")
     finally:
@@ -558,12 +569,15 @@ async def handle_client(websocket, path):
         
         print(f"[{ucid}] ⏱️  Total call duration: {session.get_duration()}ms")
         
-        # Save transcript
-        if session.transcripts or session.rich_transcript:
-            save_transcript(session)
-            print(f"[{ucid}] 💾 Transcript saved")
+        # Save transcript (only if not already saved during transfer)
+        if not session.transcript_saved:
+            if session.transcripts or session.rich_transcript:
+                save_transcript(session)
+                print(f"[{ucid}] 💾 Transcript saved")
+            else:
+                print(f"[{ucid}] ⚠️  No transcript to save")
         else:
-            print(f"[{ucid}] ⚠️  No transcript to save")
+            print(f"[{ucid}] ℹ️  Transcript already saved during transfer")
         
         # Remove from sessions
         if ucid in sessions:
