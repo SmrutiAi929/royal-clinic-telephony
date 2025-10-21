@@ -174,13 +174,14 @@ TRANSFER_TOOL = {
 }
 
 
-async def execute_waybeo_transfer(ucid: str, reason: str) -> bool:
+async def execute_waybeo_transfer(ucid: str, reason: str, session: Session = None) -> bool:
     """
     Execute Waybeo transfer API call
     
     Args:
         ucid: Unique call ID
         reason: Reason for transfer
+        session: Session object (optional, for transcript saving)
         
     Returns:
         True if successful, False otherwise
@@ -191,6 +192,11 @@ async def execute_waybeo_transfer(ucid: str, reason: str) -> bool:
     
     try:
         print(f"[{ucid}] 📞 Initiating Waybeo transfer (reason: {reason})")
+        
+        # SAVE TRANSCRIPT BEFORE TRANSFERRING (like TypeScript version)
+        if session and (session.transcripts or session.rich_transcript):
+            save_transcript(session)
+            print(f"[{ucid}] 💾 Transcript saved before transfer")
         
         # Wait 5 seconds for agent to finish speaking
         await asyncio.sleep(5)
@@ -214,6 +220,17 @@ async def execute_waybeo_transfer(ucid: str, reason: str) -> bool:
         
         if response.status_code == 200:
             print(f"[{ucid}] ✅ Waybeo transfer successful")
+            
+            # CLOSE CONNECTIONS AFTER TRANSFER (like TypeScript version)
+            if session:
+                if session.openai_ws and not session.openai_ws.closed:
+                    await session.openai_ws.close()
+                    print(f"[{ucid}] 🤖 Closed OpenAI connection after transfer")
+                if session.client_ws and session.client_ws.open:
+                    await session.client_ws.close()
+                    print(f"[{ucid}] 📞 Closed client connection after transfer")
+                session.connected = False
+            
             return True
         else:
             print(f"[{ucid}] ❌ Waybeo transfer failed: HTTP {response.status_code} - {response.text}")
@@ -227,41 +244,91 @@ async def execute_waybeo_transfer(ucid: str, reason: str) -> bool:
 def save_transcript(session: Session):
     """
     Save transcript and queue entry for async processing
+    Matches TypeScript format exactly for queue processor compatibility
     
     Args:
         session: Session object
     """
     ucid = session.ucid
     timestamp = int(time.time() * 1000)
+    call_end_time = timestamp
+    call_start_time = int(session.start_time * 1000)
+    call_duration = call_end_time - call_start_time
     
-    # Transcript file
-    transcript_file = f"{Config.DATA_DIR}/call_{ucid}_{timestamp}_transcript.json"
+    # Extract simple transcripts (text only)
+    simple_transcripts = [entry["content"] for entry in session.rich_transcript if entry.get("content")]
+    
+    # Count message types for analytics
+    user_messages = [entry for entry in session.rich_transcript if entry.get("role") == "user"]
+    assistant_messages = [entry for entry in session.rich_transcript if entry.get("role") == "assistant"]
+    
+    # Create transcript data matching TypeScript format EXACTLY
     transcript_data = {
-        "ucid": ucid,
-        "timestamp": timestamp,
-        "duration_ms": session.get_duration(),
-        "transcripts": session.transcripts,
-        "rich_transcript": session.rich_transcript
+        "call_id": ucid,  # TypeScript uses call_id, not ucid
+        "timestamp": datetime.utcnow().isoformat() + 'Z',
+        "call_start_time": call_start_time,
+        "call_end_time": call_end_time,
+        "call_duration": call_duration,
+        
+        # Full conversation with timestamps (matches TypeScript fullTranscript)
+        "conversation": [
+            {
+                "timestamp": entry.get("timestamp", datetime.utcnow().isoformat() + 'Z'),
+                "speaker": entry.get("role", "unknown"),
+                "text": entry.get("content", ""),
+                "event_type": "transcription_completed" if entry.get("role") == "user" else "response_audio_transcript_done"
+            }
+            for entry in session.rich_transcript
+        ],
+        
+        # Backward compatibility - simple transcript array
+        "simple_transcripts": simple_transcripts,
+        
+        # Current sales data (partial or complete) - will be extracted by queue processor
+        "current_sales_data": {
+            "full_name": None,  # Extracted by queue processor from conversation
+            "car_model": None,
+            "email_id": None,
+            "verified_fields": [],
+            "processing_status": "pending"
+        },
+        
+        # Call analytics
+        "analytics": {
+            "total_exchanges": len(session.rich_transcript),
+            "user_messages": len(user_messages),
+            "assistant_messages": len(assistant_messages),
+            "question_answer_pairs": 0,  # Will be analyzed by queue processor
+            "parameters_attempted": [],
+            "parameters_captured": []
+        }
     }
+    
+    # Save transcript file (in transcripts subdirectory like TypeScript)
+    transcript_filename = f"call_{ucid}_{timestamp}_transcript.json"
+    transcript_file = f"{Config.DATA_DIR}/{transcript_filename}"
     
     with open(transcript_file, 'w') as f:
         json.dump(transcript_data, f, indent=2)
     
-    print(f"[{ucid}] 📄 Transcript saved: {transcript_file}")
+    print(f"[{ucid}] 📄 Transcript saved: {transcript_filename}")
     
-    # Queue entry file
-    queue_file = f"{Config.DATA_DIR}/call_{ucid}_{timestamp}_queue.json"
+    # Create processing queue entry (matches TypeScript format)
     queue_data = {
-        "ucid": ucid,
-        "timestamp": timestamp,
-        "transcript_file": transcript_file,
-        "status": "pending"
+        "call_id": ucid,  # TypeScript uses call_id
+        "transcript_file": transcript_filename,
+        "created_at": datetime.utcnow().isoformat() + 'Z',
+        "status": "pending",
+        "priority": "normal"
     }
+    
+    queue_filename = f"call_{ucid}_{timestamp}_queue.json"
+    queue_file = f"{Config.DATA_DIR}/{queue_filename}"
     
     with open(queue_file, 'w') as f:
         json.dump(queue_data, f, indent=2)
     
-    print(f"[{ucid}] 📋 Processing queue entry created: {queue_file}")
+    print(f"[{ucid}] 📋 Processing queue entry created: {queue_filename}")
 
 
 async def handle_transfer_call(session: Session, reason: str):
@@ -276,7 +343,8 @@ async def handle_transfer_call(session: Session, reason: str):
     print(f"[{ucid}] 🔄 Transfer call requested: {reason}")
     
     # Execute transfer in background (with 5-second delay)
-    asyncio.create_task(execute_waybeo_transfer(ucid, reason))
+    # Pass session for transcript saving and connection closing
+    asyncio.create_task(execute_waybeo_transfer(ucid, reason, session))
     
     # Return function output immediately (don't block agent)
     return {
