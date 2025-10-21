@@ -54,6 +54,7 @@ class Session:
         self.transcripts.append(text)
         self.rich_transcript.append({
             "timestamp": datetime.utcnow().isoformat(),
+            "timestamp_unix": time.time(),  # For deduplication checks
             "role": role,
             "content": text
         })
@@ -460,11 +461,26 @@ async def handle_openai_connection(session: Session):
                         
                         await session.client_ws.send(json.dumps(payload))
                 
-                # Assistant transcript
-                elif event_type == "response.audio_transcript.delta":
-                    transcript = event.get("delta", "")
+                # Assistant transcript (complete sentences, not word-by-word)
+                elif event_type == "response.audio_transcript.done":
+                    transcript = event.get("transcript", "")
                     if transcript:
-                        session.add_transcript(transcript, "assistant")
+                        print(f"[{ucid}] 🔊 Assistant audio transcript: {transcript}")
+                        
+                        # Deduplicate: Check if this exact text was already added recently
+                        recent_transcripts = session.rich_transcript[-3:] if len(session.rich_transcript) >= 3 else session.rich_transcript
+                        is_duplicate = any(
+                            entry.get("role") == "assistant" and 
+                            entry.get("content") == transcript and
+                            (time.time() - entry.get("timestamp_unix", 0)) < 5  # Within 5 seconds
+                            for entry in recent_transcripts
+                        )
+                        
+                        if not is_duplicate:
+                            session.add_transcript(transcript, "assistant")
+                            print(f"[{ucid}] 📋 Assistant response added to rich transcript")
+                        else:
+                            print(f"[{ucid}] 🚫 Skipped duplicate assistant response")
                 
                 # Function call
                 elif event_type == "response.function_call_arguments.done":
