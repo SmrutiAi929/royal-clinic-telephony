@@ -163,27 +163,44 @@ sudo systemctl stop voiceagent-telephony-python
 
 ## 🎯 Recommended Setup for Production
 
-### Step 1: Update start script for unbuffered output
+### Option 1: Use Deployment Script (Easiest)
 ```bash
-nano start-python-telephony.sh
+cd /opt/voiceagent
+chmod +x deploy-python-telephony.sh
+./deploy-python-telephony.sh
 ```
 
-Add `export PYTHONUNBUFFERED=1` before the exec line.
+This script:
+- Pulls latest code
+- Installs dependencies
+- Stops old service
+- Starts with `PYTHONUNBUFFERED=1` for real-time logs
+- Verifies service is running
 
-### Step 2: Start with nohup
+### Option 2: Manual Deployment
+
+#### Step 1: Pull latest code
+```bash
+cd /opt/voiceagent
+git pull origin v4.3.5-python-librosa
+```
+
+#### Step 2: Start with nohup (with unbuffered output)
 ```bash
 # Stop any existing processes
 pkill -f "python3 src/server/telephony-python/main.py"
 sudo fuser -k 8080/tcp
 
-# Start fresh
-nohup ./start-python-telephony.sh > logs/python-telephony.log 2>&1 &
+# Start fresh with PYTHONUNBUFFERED=1 for real-time logs
+cd /opt/voiceagent
+source venv/bin/activate
+PYTHONUNBUFFERED=1 PYTHON_PORT=8080 nohup python3 src/server/telephony-python/main.py > logs/python-telephony.log 2>&1 &
 
 # Get PID for reference
 echo "PID: $!"
 ```
 
-### Step 3: Verify it's running
+#### Step 3: Verify it's running
 ```bash
 # Check process
 ps aux | grep python3 | grep telephony
@@ -195,10 +212,15 @@ sudo netstat -tlnp | grep 8080
 tail -f logs/python-telephony.log
 ```
 
-### Step 4: Test it
+#### Step 4: Watch logs (should show in real-time now!)
+```bash
+tail -f logs/python-telephony.log
+```
+
+#### Step 5: Test it
 1. Make a test call to your Waybeo number
-2. Watch logs for connection messages
-3. Verify transcript is saved after hangup/transfer
+2. Watch logs for connection messages in real-time
+3. Verify transcript is saved after hangup/transfer (only once, not duplicated!)
 
 ---
 
@@ -227,6 +249,7 @@ tail -f logs/python-telephony.log
 ### On Call End (Hangup)
 ```
 [dd76803c-...] 📞 Call ended by client (event: close)
+[dd76803c-...] 🔌 Connection closed normally
 [dd76803c-...] 🤖 Closed OpenAI connection
 [dd76803c-...] ⏱️  Total call duration: 45230ms
 [dd76803c-...] 💾 Transcript saved
@@ -235,15 +258,19 @@ tail -f logs/python-telephony.log
 [dd76803c-...] ✅ Session cleaned up
 ```
 
-### On Transfer
+### On Transfer (No Duplicate Saves!)
 ```
-[dd76803c-...] 🔄 Transfer call requested: complete_data_collected
-[dd76803c-...] 📞 Initiating Waybeo transfer (reason: complete_data_collected)
-[dd76803c-...] 💾 Transcript saved before transfer
+[dd76803c-...] 🔄 Transfer call requested: data_collected
+[dd76803c-...] 📞 Initiating Waybeo transfer (reason: data_collected)
 [dd76803c-...] 📄 Transcript saved: call_dd76803c_..._transcript.json
 [dd76803c-...] 📋 Processing queue entry created: call_dd76803c_..._queue.json
+[dd76803c-...] 💾 Transcript saved before transfer
 [dd76803c-...] ✅ Waybeo transfer successful
 [dd76803c-...] 🤖 Closed OpenAI connection after transfer
+[dd76803c-...] 🔌 Connection closed normally
+[dd76803c-...] ⏱️  Total call duration: 71345ms
+[dd76803c-...] ℹ️  Transcript already saved during transfer
+[dd76803c-...] ✅ Session cleaned up
 [dd76803c-...] 📞 Closed client connection after transfer
 ```
 
