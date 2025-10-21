@@ -20,7 +20,8 @@ class WebhookService {
   }
 
   /**
-   * Transform results data into Single Interface API format
+   * Transform results data into Single Interface API format (MySpotlight format)
+   * Updated to match https://testing.myspotlight.co/api/voicebot-lead-save spec
    */
   transformToSingleInterfaceFormat(callId, resultData, transcriptData) {
     const startTime = transcriptData?.call_start_time ? 
@@ -33,7 +34,7 @@ class WebhookService {
     
     const duration = Math.round((transcriptData?.call_duration || 0) / 1000); // Convert to seconds
     
-    // Extract Store_code and Customer_number from session data
+    // Extract store_code and customer_number from session data
     const storeCode = this.extractStoreCode(transcriptData);
     const customerNumber = this.extractCustomerNumber(transcriptData);
     
@@ -46,16 +47,19 @@ class WebhookService {
     // Transform response data
     const responseData = this.transformResponseData(resultData, transcriptData);
 
+    // Extract customer name (or use "Customer" as default)
+    const customerName = resultData?.extracted_data?.full_name || "Customer";
+
     return {
-      id: `bot_${callId}`,
+      customer_name: customerName,  // Use extracted customer name
       call_ref_id: callId,
-      call_vendor: "Waybeo", // Updated to Waybeo as per new requirements
+      call_vendor: "Waybeo",
       recording_url: "", // No recording available currently
       start_time: startTime,
       end_time: endTime,
-      Duration: duration, // Capital D as per new format
-      Store_code: storeCode, // NEW: Store identifier
-      Customer_number: customerNumber, // NEW: Customer phone number
+      duration: duration, // lowercase per MySpotlight spec
+      store_code: storeCode, // lowercase per MySpotlight spec
+      customer_number: customerNumber, // lowercase per MySpotlight spec
       language: {
         welcome: "english", // Always starts in English
         conversational: this.detectConversationalLanguage(transcriptData)
@@ -579,7 +583,8 @@ class WebhookService {
   }
 
   /**
-   * Deliver webhook to Single Interface (complete format)
+   * Deliver webhook to Single Interface (MySpotlight API format)
+   * POST to: https://testing.myspotlight.co/api/voicebot-lead-save
    */
   async deliverSingleInterfaceWebhook(callId, resultData, transcriptData) {
     if (!this.enabled) {
@@ -587,23 +592,28 @@ class WebhookService {
       return;
     }
 
+    // Get MySpotlight endpoint and auth token from environment
+    const mySpotlightUrl = process.env.MYSPOTLIGHT_WEBHOOK_URL || 'https://testing.myspotlight.co/api/voicebot-lead-save';
+    const mySpotlightToken = process.env.MYSPOTLIGHT_AUTH_TOKEN || 'ZVFPa2dYSFhpNzczdzQzZVdFdnd2WHVJVXMzSjhmc29HeGIwUWxvbnYxaz0=';
+
     const payload = this.transformToSingleInterfaceFormat(callId, resultData, transcriptData);
 
-    // 🔍 DEBUG: Log the complete SingleInterface payload
+    // 🔍 DEBUG: Log the complete MySpotlight payload
     console.log(`[${callId}] ═══════════════════════════════════════════════════`);
-    console.log(`[${callId}] 🔍 SINGLEINTERFACE WEBHOOK PAYLOAD (Complete):`);
+    console.log(`[${callId}] 🔍 MYSPOTLIGHT WEBHOOK PAYLOAD (Complete):`);
     console.log(`[${callId}] ═══════════════════════════════════════════════════`);
     console.log(JSON.stringify(payload, null, 2));
     console.log(`[${callId}] ═══════════════════════════════════════════════════`);
 
     try {
-      const response = await this.makeWebhookRequest(`${this.baseUrl}/api/webhooks/singleinterface`, payload);
-      console.log(`[${callId}] 🎯 Single Interface webhook delivered successfully:`, response.status);
+      // Use Bearer token authentication like Waybeo
+      const response = await this.makeMySpotlightWebhookRequest(mySpotlightUrl, payload, mySpotlightToken);
+      console.log(`[${callId}] 🎯 MySpotlight webhook delivered successfully:`, response.status);
       
       // Log summary of delivered data
-      console.log(`[${callId}] 📊 Delivered: ${payload.response_data.length} data points, duration: ${payload.Duration}s`);
+      console.log(`[${callId}] 📊 Delivered: ${payload.response_data.length} data points, duration: ${payload.duration}s`);
     } catch (error) {
-      console.error(`[${callId}] ❌ Single Interface webhook failed:`, error.message);
+      console.error(`[${callId}] ❌ MySpotlight webhook failed:`, error.message);
     }
   }
 
@@ -637,6 +647,41 @@ class WebhookService {
         console.log(`🔄 Waybeo webhook retry ${attempt + 1}/${this.retryAttempts}`);
         await this.delay(1000 * attempt); // Exponential backoff
         return this.makeWaybeoWebhookRequest(url, payload, authToken, attempt + 1);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Make HTTP request to MySpotlight with Bearer token authentication
+   */
+  async makeMySpotlightWebhookRequest(url, payload, authToken, attempt = 1) {
+    try {
+      // Use dynamic import for fetch in Node.js
+      const { default: fetch } = await import('node-fetch');
+      
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`,
+          'User-Agent': 'VoiceAgent-MySpotlight/1.0'
+        },
+        body: JSON.stringify(payload),
+        timeout: this.timeout
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`HTTP ${response.status}: ${response.statusText} - ${errorText}`);
+      }
+
+      return response;
+    } catch (error) {
+      if (attempt < this.retryAttempts) {
+        console.log(`🔄 MySpotlight webhook retry ${attempt + 1}/${this.retryAttempts}`);
+        await this.delay(1000 * attempt); // Exponential backoff
+        return this.makeMySpotlightWebhookRequest(url, payload, authToken, attempt + 1);
       }
       throw error;
     }
