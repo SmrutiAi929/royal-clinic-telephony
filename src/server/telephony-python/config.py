@@ -32,8 +32,11 @@ class Config:
     VAD_PREFIX_PADDING_MS = int(os.getenv('VAD_PREFIX_PADDING_MS', 300))
     VAD_SILENCE_DURATION_MS = int(os.getenv('VAD_SILENCE_DURATION_MS', 600))
     
-    # Paths
-    DATA_DIR = 'data/calls'
+    # Paths (matching TypeScript directory structure)
+    DATA_DIR = 'data/calls'  # Base directory for backward compatibility
+    TRANSCRIPTS_DIR = 'data/transcripts'  # Transcript files for queue processor
+    PROCESSING_DIR = 'data/processing'    # Queue files for queue processor
+    RESULTS_DIR = 'data/results'          # Processing results
     
     # Feature Flags
     ENABLE_CALL_TRANSFER = os.getenv('ENABLE_CALL_TRANSFER', 'true').lower() == 'true'
@@ -59,6 +62,7 @@ class Config:
         print(f"🎵 Audio: {cls.SAMPLE_RATE_TELEPHONY}Hz ↔ {cls.SAMPLE_RATE_OPENAI}Hz (librosa)")
         print(f"🔇 VAD: threshold={cls.VAD_THRESHOLD}, silence={cls.VAD_SILENCE_DURATION_MS}ms")
         print(f"📞 Call Transfer: {'✅ Enabled' if cls.ENABLE_CALL_TRANSFER else '❌ Disabled'}")
-        print(f"📁 Data Directory: {cls.DATA_DIR}")
+        print(f"📁 Transcripts: {cls.TRANSCRIPTS_DIR}")
+        print(f"📁 Queue: {cls.PROCESSING_DIR}")
         print("=" * 60)
 

@@ -294,12 +294,16 @@ def save_transcript(session: Session):
         }
     }
     
-    # Save transcript file (in transcripts subdirectory like TypeScript)
+    # Ensure directories exist (matching TypeScript structure)
+    Path(Config.TRANSCRIPTS_DIR).mkdir(parents=True, exist_ok=True)
+    Path(Config.PROCESSING_DIR).mkdir(parents=True, exist_ok=True)
+    
+    # Save transcript file to data/transcripts/ (where queue processor looks)
     transcript_filename = f"call_{ucid}_{timestamp}_transcript.json"
-    transcript_file = f"{Config.DATA_DIR}/{transcript_filename}"
+    transcript_path = Path(Config.TRANSCRIPTS_DIR) / transcript_filename
     
     try:
-        with open(transcript_file, 'w') as f:
+        with open(transcript_path, 'w') as f:
             json.dump(transcript_data, f, indent=2)
         
         print(f"[{ucid}] 📄 Transcript saved: {transcript_filename}")
@@ -313,10 +317,11 @@ def save_transcript(session: Session):
             "priority": "normal"
         }
         
+        # Save queue file to data/processing/ (where queue processor looks)
         queue_filename = f"call_{ucid}_{timestamp}_queue.json"
-        queue_file = f"{Config.DATA_DIR}/{queue_filename}"
+        queue_path = Path(Config.PROCESSING_DIR) / queue_filename
         
-        with open(queue_file, 'w') as f:
+        with open(queue_path, 'w') as f:
             json.dump(queue_data, f, indent=2)
         
         print(f"[{ucid}] 📋 Processing queue entry created: {queue_filename}")
