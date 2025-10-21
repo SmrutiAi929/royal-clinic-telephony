@@ -175,71 +175,56 @@ TRANSFER_TOOL = {
 }
 
 
-async def execute_waybeo_transfer(ucid: str, reason: str, session: Session = None) -> bool:
+async def execute_waybeo_transfer(call_id: str, reason: str) -> bool:
     """
-    Execute Waybeo transfer API call
+    Executes Waybeo transfer API to hand off call to dealer
     
     Args:
-        ucid: Unique call ID
+        call_id: Unique call ID
         reason: Reason for transfer
-        session: Session object (optional, for transcript saving)
         
     Returns:
         True if successful, False otherwise
     """
-    if not Config.ENABLE_CALL_TRANSFER:
-        print(f"[{ucid}] ⚠️  Call transfer disabled")
+    waybeo_url = Config.WAYBEO_WEBHOOK_URL or 'https://pbx-uat.waybeo.com/bot-call'
+    auth_token = Config.WAYBEO_AUTH_TOKEN
+    
+    if not auth_token:
+        print(f"[{call_id}] ❌ WAYBEO_AUTH_TOKEN not configured - cannot transfer call")
         return False
     
+    payload = {
+        "command": "transfer",
+        "callId": call_id
+    }
+    
+    print(f"[{call_id}] 🔄 Calling Waybeo Transfer API...")
+    print(f"[{call_id}] 📤 Transfer payload: {json.dumps(payload, indent=2)}")
+    
     try:
-        print(f"[{ucid}] 📞 Initiating Waybeo transfer (reason: {reason})")
-        
-        # SAVE TRANSCRIPT BEFORE TRANSFERRING (like TypeScript version)
-        if session and (session.transcripts or session.rich_transcript):
-            save_transcript(session)
-            session.transcript_saved = True  # Mark as saved to prevent duplicate save in cleanup
-            print(f"[{ucid}] 💾 Transcript saved before transfer")
-        
-        # Wait 5 seconds for agent to finish speaking
-        await asyncio.sleep(5)
-        
-        payload = {
-            "command": "transfer",
-            "callId": ucid
-        }
-        
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {Config.WAYBEO_AUTH_TOKEN}"
+            "Authorization": f"Bearer {auth_token}"
         }
         
         response = requests.post(
-            Config.WAYBEO_WEBHOOK_URL,
+            waybeo_url,
             json=payload,
             headers=headers,
             timeout=10
         )
         
         if response.status_code == 200:
-            print(f"[{ucid}] ✅ Waybeo transfer successful")
-            
-            # CLOSE CONNECTIONS AFTER TRANSFER (like TypeScript version)
-            if session:
-                if session.openai_ws and not session.openai_ws.closed:
-                    await session.openai_ws.close()
-                    print(f"[{ucid}] 🤖 Closed OpenAI connection after transfer")
-                if session.client_ws and session.client_ws.open:
-                    await session.client_ws.close()
-                    print(f"[{ucid}] 📞 Closed client connection after transfer")
-                session.connected = False
-            
+            result = response.json() if response.content else {}
+            print(f"[{call_id}] ✅ Waybeo transfer successful: {result}")
             return True
         else:
-            print(f"[{ucid}] ❌ Waybeo transfer failed: HTTP {response.status_code} - {response.text}")
+            error_text = response.text
+            print(f"[{call_id}] ❌ Waybeo transfer failed: HTTP {response.status_code} - {error_text}")
             return False
             
-    except Exception as e:
-        print(f"[{ucid}] ❌ Waybeo transfer error: {e}")
+    except Exception as error:
+        print(f"[{call_id}] ❌ Waybeo transfer error: {error}")
         return False
 
 
@@ -250,6 +235,9 @@ def save_transcript(session: Session):
     
     Args:
         session: Session object
+        
+    Returns:
+        dict with transcript_file and queue_file paths, or None on error
     """
     ucid = session.ucid
     timestamp = int(time.time() * 1000)
@@ -310,27 +298,34 @@ def save_transcript(session: Session):
     transcript_filename = f"call_{ucid}_{timestamp}_transcript.json"
     transcript_file = f"{Config.DATA_DIR}/{transcript_filename}"
     
-    with open(transcript_file, 'w') as f:
-        json.dump(transcript_data, f, indent=2)
-    
-    print(f"[{ucid}] 📄 Transcript saved: {transcript_filename}")
-    
-    # Create processing queue entry (matches TypeScript format)
-    queue_data = {
-        "call_id": ucid,  # TypeScript uses call_id
-        "transcript_file": transcript_filename,
-        "created_at": datetime.utcnow().isoformat() + 'Z',
-        "status": "pending",
-        "priority": "normal"
-    }
-    
-    queue_filename = f"call_{ucid}_{timestamp}_queue.json"
-    queue_file = f"{Config.DATA_DIR}/{queue_filename}"
-    
-    with open(queue_file, 'w') as f:
-        json.dump(queue_data, f, indent=2)
-    
-    print(f"[{ucid}] 📋 Processing queue entry created: {queue_filename}")
+    try:
+        with open(transcript_file, 'w') as f:
+            json.dump(transcript_data, f, indent=2)
+        
+        print(f"[{ucid}] 📄 Transcript saved: {transcript_filename}")
+        
+        # Create processing queue entry (matches TypeScript format)
+        queue_data = {
+            "call_id": ucid,  # TypeScript uses call_id
+            "transcript_file": transcript_filename,
+            "created_at": datetime.utcnow().isoformat() + 'Z',
+            "status": "pending",
+            "priority": "normal"
+        }
+        
+        queue_filename = f"call_{ucid}_{timestamp}_queue.json"
+        queue_file = f"{Config.DATA_DIR}/{queue_filename}"
+        
+        with open(queue_file, 'w') as f:
+            json.dump(queue_data, f, indent=2)
+        
+        print(f"[{ucid}] 📋 Processing queue entry created: {queue_filename}")
+        
+        return {"transcript_file": transcript_filename, "queue_file": queue_filename}
+        
+    except Exception as error:
+        print(f"[{ucid}] ❌ Failed to save transcript: {error}")
+        return None
 
 
 async def handle_transfer_call(session: Session, reason: str):
@@ -342,17 +337,35 @@ async def handle_transfer_call(session: Session, reason: str):
         reason: Transfer reason
     """
     ucid = session.ucid
-    print(f"[{ucid}] 🔄 Transfer call requested: {reason}")
     
-    # Execute transfer in background (with 5-second delay)
-    # Pass session for transcript saving and connection closing
-    asyncio.create_task(execute_waybeo_transfer(ucid, reason, session))
+    print(f"[{ucid}] 🔄 Transfer requested - Reason: {reason}")
     
-    # Return function output immediately (don't block agent)
-    return {
-        "success": True,
-        "message": "Transfer initiated"
-    }
+    # Save any transcript data collected so far
+    save_transcript(session)
+    session.transcript_saved = True
+    print(f"[{ucid}] 💾 Transcript saved before transfer")
+    
+    # ⏰ CRITICAL: Add delay to allow agent to finish speaking before transferring
+    # The function call happens while agent is still generating speech
+    # We need to wait for speech to complete before calling Waybeo API
+    speech_completion_delay = 5  # 5 seconds - allows complete message to be heard
+    print(f"[{ucid}] ⏳ Waiting {speech_completion_delay * 1000}ms for agent to complete transfer message...")
+    
+    await asyncio.sleep(speech_completion_delay)
+    
+    print(f"[{ucid}] ✅ Speech completion wait finished - executing transfer now")
+    
+    # Execute transfer API call
+    transfer_success = await execute_waybeo_transfer(ucid, reason)
+    
+    if transfer_success:
+        print(f"[{ucid}] ✅ Transfer API call successful")
+        print(f"[{ucid}] 🔍 OBSERVING: Waiting to see if Waybeo sends WebSocket close event...")
+        # 🧪 TESTING: We're NOT manually closing connections here
+        # We want to observe if Waybeo sends a close event after transfer
+        # If they don't, we'll request this feature from them
+    else:
+        print(f"[{ucid}] ❌ Transfer API failed - call will continue")
 
 
 async def handle_openai_connection(session: Session):
@@ -451,29 +464,37 @@ async def handle_openai_connection(session: Session):
                 # Function call
                 elif event_type == "response.function_call_arguments.done":
                     function_name = event.get("name")
+                    call_id = event.get("call_id")
                     arguments = event.get("arguments", "{}")
                     
                     if function_name == "transfer_call":
                         args = json.loads(arguments)
                         reason = args.get("reason", "data_collected")
                         
-                        # Handle transfer
-                        result = await handle_transfer_call(session, reason)
+                        print(f"[{ucid}] 🔄 Processing transfer_call - Reason: {reason}")
                         
-                        # Send function output to OpenAI
-                        function_output = {
-                            "type": "conversation.item.create",
-                            "item": {
-                                "type": "function_call_output",
-                                "call_id": event.get("call_id"),
-                                "output": json.dumps(result)
-                            }
-                        }
+                        # CRITICAL FIX: Send function response IMMEDIATELY (don't wait for transfer)
+                        # This allows agent to generate speech response without blocking
+                        if session and session.openai_ws:
+                            await session.openai_ws.send(json.dumps({
+                                "type": "conversation.item.create",
+                                "item": {
+                                    "type": "function_call_output",
+                                    "call_id": call_id,
+                                    "output": json.dumps({
+                                        "success": True,
+                                        "message": "Transfer initiated successfully"
+                                    })
+                                }
+                            }))
+                            
+                            # Trigger response - agent can now speak
+                            await session.openai_ws.send(json.dumps({"type": "response.create"}))
+                            
+                            print(f"[{ucid}] ✅ Function response sent - agent can now generate speech")
                         
-                        await session.openai_ws.send(json.dumps(function_output))
-                        
-                        # Trigger response
-                        await session.openai_ws.send(json.dumps({"type": "response.create"}))
+                        # Execute transfer in background (with delay) - doesn't block agent
+                        asyncio.create_task(handle_transfer_call(session, reason))
                 
             except json.JSONDecodeError:
                 print(f"[{ucid}] ⚠️  Invalid JSON from OpenAI")
@@ -544,22 +565,22 @@ async def handle_client(websocket, path):
                 print(f"[{ucid}] ❌ Error processing client message: {e}")
         
     except websockets.exceptions.ConnectionClosed as e:
-        # Suppress normal close (code 1000) - not an error
-        if e.code == 1000:
-            print(f"[{ucid}] 🔌 Connection closed normally")
-        else:
-            print(f"[{ucid}] 🔌 Connection closed: {e.code} {e.reason}")
+        # Log connection close with code and reason (like TypeScript)
+        reason_text = e.reason if e.reason else "No reason provided"
+        print(f"[{ucid}] 🔌 Connection closed - Code: {e.code}, Reason: {reason_text}")
+        print(f"[{ucid}] 🔍 TESTING: This close event helps us know if Waybeo automatically closes after transfer")
     except Exception as e:
         print(f"[{ucid}] ❌ Unexpected error in client handler: {e}")
     finally:
         # Cleanup - this ALWAYS runs when connection ends
+        print(f"[{ucid}] 📊 Processing call data...")
+        
         session.connected = False
         
         # Close OpenAI WebSocket if still open
         if session.openai_ws and not session.openai_ws.closed:
             try:
                 await session.openai_ws.close()
-                print(f"[{ucid}] 🤖 Closed OpenAI connection")
             except:
                 pass
         
@@ -567,15 +588,11 @@ async def handle_client(websocket, path):
         if 'openai_task' in locals() and not openai_task.done():
             openai_task.cancel()
         
-        print(f"[{ucid}] ⏱️  Total call duration: {session.get_duration()}ms")
-        
-        # Save transcript (only if not already saved during transfer)
+        # 🔄 NEW: Save complete transcript for async processing
         if not session.transcript_saved:
-            if session.transcripts or session.rich_transcript:
-                save_transcript(session)
-                print(f"[{ucid}] 💾 Transcript saved")
-            else:
-                print(f"[{ucid}] ⚠️  No transcript to save")
+            transcript_result = save_transcript(session)
+            if transcript_result:
+                print(f"[{ucid}] ✅ Transcript saved for async processing")
         else:
             print(f"[{ucid}] ℹ️  Transcript already saved during transfer")
         
