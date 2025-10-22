@@ -369,9 +369,9 @@ class WebhookService {
         /[\u0B80-\u0BFF]/
       ],
       telugu: [
-        // Common Telugu words
-        /\b(ledu|undi|nenu|enti|ela|namaskaram)\b/,
-        // Telugu script detection
+        // Common Telugu words (only unambiguous ones to avoid false positives)
+        /\b(ledu|nenu|namaskaram|cheppandi|kavali|undhi)\b/,
+        // Telugu script detection (most reliable indicator)
         /[\u0C00-\u0C7F]/
       ],
       kannada: [
