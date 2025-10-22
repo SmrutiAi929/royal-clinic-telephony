@@ -37,12 +37,12 @@ module.exports = {
       script: 'src/server/agents/queueProcessor.js',
       cwd: '/opt/voiceagent',
       env: {
-        NODE_ENV: 'production'
-        // OPENAI_API_KEY will be loaded from .env file or system environment
+        NODE_ENV: 'production',
+        OPENAI_API_KEY: process.env.OPENAI_API_KEY // Explicitly pass from parent env
       },
       env_production: {
-        NODE_ENV: 'production'
-        // OPENAI_API_KEY will be loaded from .env file or system environment
+        NODE_ENV: 'production',
+        OPENAI_API_KEY: process.env.OPENAI_API_KEY // Explicitly pass from parent env
       },
       restart_delay: 5000,
       max_restarts: 5,

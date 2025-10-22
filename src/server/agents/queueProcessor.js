@@ -1,4 +1,5 @@
 // 🔄 Queue Processor - Watches for new transcripts and triggers async processing
+require('dotenv').config(); // 🔧 Load environment variables from .env file
 const fs = require('fs');
 const path = require('path');
 const WebhookService = require('../../services/webhookService');
