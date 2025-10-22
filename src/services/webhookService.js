@@ -394,28 +394,52 @@ class WebhookService {
       ]
     };
 
-    // Count matches for each language
-    const languageScores = {};
+    // Count messages in each language (not just pattern matches)
+    const languageMessageCounts = {};
+    const totalMessages = userMessages.length;
     
-    for (const [language, patterns] of Object.entries(languagePatterns)) {
-      languageScores[language] = 0;
+    // Initialize counts
+    for (const language of Object.keys(languagePatterns)) {
+      languageMessageCounts[language] = 0;
+    }
+    
+    // For each message, check if it matches any language pattern
+    for (const message of userMessages) {
+      let messageLanguageDetected = false;
       
-      for (const message of userMessages) {
-        for (const pattern of patterns) {
-          if (pattern.test(message)) {
-            languageScores[language]++;
-          }
+      for (const [language, patterns] of Object.entries(languagePatterns)) {
+        // If ANY pattern matches this message, count it for that language
+        const hasMatch = patterns.some(pattern => pattern.test(message));
+        if (hasMatch) {
+          languageMessageCounts[language]++;
+          messageLanguageDetected = true;
+          break; // Count each message only once (first match wins)
         }
       }
     }
 
-    // Find language with highest score
-    const detectedLanguage = Object.entries(languageScores)
-      .reduce((a, b) => languageScores[a[0]] > languageScores[b[0]] ? a : b)[0];
+    // Calculate percentage for each language
+    const languagePercentages = {};
+    for (const [language, count] of Object.entries(languageMessageCounts)) {
+      languagePercentages[language] = (count / totalMessages) * 100;
+    }
 
-    // Return detected language if score > 0, otherwise default to English
-    // (If no regional language patterns found, conversation is likely in English)
-    return languageScores[detectedLanguage] > 0 ? detectedLanguage : "english";
+    // Find language with highest percentage
+    const dominantLanguage = Object.entries(languagePercentages)
+      .reduce((a, b) => a[1] > b[1] ? a : b);
+
+    const [language, percentage] = dominantLanguage;
+
+    // Only classify as regional language if >= 75% of messages are in that language
+    const THRESHOLD = 75;
+    
+    if (percentage >= THRESHOLD) {
+      console.log(`[Language Detection] ${language}: ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Above ${THRESHOLD}% threshold`);
+      return language;
+    } else {
+      console.log(`[Language Detection] Highest: ${language} at ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Below ${THRESHOLD}% threshold, defaulting to English`);
+      return "english";
+    }
   }
 
   /**
