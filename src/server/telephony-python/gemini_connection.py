@@ -13,20 +13,24 @@ from config import Config
 
 
 # Transfer tool definition in Gemini format
-TRANSFER_TOOL = types.FunctionDeclaration(
-    name="transfer_call",
-    description="Transfer the call to a Mahindra dealer. Use after collecting customer details OR if customer requests to speak with a human.",
-    parameters={
-        "type": "OBJECT",
-        "properties": {
-            "reason": {
-                "type": "STRING",
-                "description": "Reason for transfer",
-                "enum": ["data_collected", "customer_request", "issue_resolution"]
-            }
-        },
-        "required": ["reason"]
-    }
+TRANSFER_TOOL = types.Tool(
+    function_declarations=[
+        types.FunctionDeclaration(
+            name="transfer_call",
+            description="Transfer the call to a Mahindra dealer. Use after collecting customer details OR if customer requests to speak with a human.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "reason": types.Schema(
+                        type=types.Type.STRING,
+                        description="Reason for transfer",
+                        enum=["data_collected", "customer_request", "issue_resolution"]
+                    )
+                },
+                required=["reason"]
+            )
+        )
+    ]
 )
 
 
@@ -62,11 +66,11 @@ class GeminiConnection:
             self.client = genai.Client(api_key=Config.GEMINI_API_KEY)
             
             # Session configuration
-            config = {
-                "response_modalities": ["AUDIO"],
-                "system_instruction": self.agent_instructions,
-                "tools": [TRANSFER_TOOL],
-            }
+            config = types.LiveConnectConfig(
+                response_modalities=["AUDIO"],
+                system_instruction=self.agent_instructions,
+                tools=[TRANSFER_TOOL],
+            )
             
             # Return the connection context manager (don't await it)
             print(f"[{self.ucid}] 🤖 Connecting to Gemini Live API ({Config.GEMINI_MODEL})")
@@ -77,6 +81,8 @@ class GeminiConnection:
             
         except Exception as e:
             print(f"[{self.ucid}] ❌ Gemini connection setup failed: {e}")
+            import traceback
+            traceback.print_exc()
             return None
     
     async def send_audio(self, audio_base64: str):
@@ -90,11 +96,13 @@ class GeminiConnection:
             return
         
         try:
-            await self.session.send_realtime_input(
-                audio=types.Blob(
-                    data=base64.b64decode(audio_base64),
-                    mime_type="audio/pcm;rate=16000"
-                )
+            # Decode base64 to bytes
+            audio_bytes = base64.b64decode(audio_base64)
+            
+            # Send to Gemini using the correct method
+            await self.session.send(
+                input=audio_bytes,
+                end_of_turn=False  # Continuous audio streaming
             )
         except Exception as e:
             print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
@@ -110,30 +118,18 @@ class GeminiConnection:
             return
         
         try:
+            # Iterate over responses from the session
             async for response in self.session.receive():
-                # Audio data response
-                if response.data is not None:
-                    audio_b64 = base64.b64encode(response.data).decode('utf-8')
-                    yield {
-                        "type": "audio_delta",
-                        "audio_base64": audio_b64
-                    }
                 
-                # Server content (including transcripts and function calls)
-                if response.server_content:
+                # Handle server content (text, function calls, etc.)
+                if hasattr(response, 'server_content') and response.server_content:
                     server_content = response.server_content
                     
-                    # Handle turn complete
-                    if server_content.turn_complete:
-                        yield {
-                            "type": "turn_complete"
-                        }
-                    
-                    # Handle model turn (includes transcript and function calls)
-                    if server_content.model_turn:
+                    # Handle model turn (assistant messages)
+                    if hasattr(server_content, 'model_turn') and server_content.model_turn:
                         model_turn = server_content.model_turn
                         
-                        # Extract transcript from text parts
+                        # Extract text transcript
                         for part in model_turn.parts:
                             if hasattr(part, 'text') and part.text:
                                 yield {
@@ -148,47 +144,38 @@ class GeminiConnection:
                                 yield {
                                     "type": "function_call",
                                     "name": func_call.name,
-                                    "arguments": json.dumps(func_call.args) if func_call.args else "{}"
+                                    "arguments": json.dumps(dict(func_call.args)) if func_call.args else "{}"
                                 }
+                    
+                    # Handle turn complete
+                    if hasattr(server_content, 'turn_complete') and server_content.turn_complete:
+                        yield {
+                            "type": "turn_complete"
+                        }
                 
-                # Handle user turn (transcription of user speech)
-                if response.server_content and response.server_content.grounding_metadata:
-                    # Note: Gemini's transcription is embedded in server_content
-                    # We'll need to extract it from the appropriate field
-                    pass
-                
-                # Handle setup complete
-                if hasattr(response, 'setup_complete') and response.setup_complete:
+                # Handle audio data
+                if hasattr(response, 'data') and response.data:
+                    audio_b64 = base64.b64encode(response.data).decode('utf-8')
                     yield {
-                        "type": "setup_complete"
+                        "type": "audio_delta",
+                        "audio_base64": audio_b64
                     }
+                
+                # Handle tool call response (if we sent one)
+                if hasattr(response, 'tool_call') and response.tool_call:
+                    print(f"[{self.ucid}] 📞 Tool call response received")
                     
         except Exception as e:
             print(f"[{self.ucid}] ⚠️  Error receiving from Gemini: {e}")
+            import traceback
+            traceback.print_exc()
             self.connected = False
-    
-    async def send_function_result(self, call_id: str, result: str):
-        """
-        Send function call result back to Gemini
-        
-        Args:
-            call_id: Function call ID
-            result: Result of the function call (JSON string)
-        """
-        # Note: Gemini Live API handles function results differently
-        # For now, we'll just log it as the transfer happens externally
-        print(f"[{self.ucid}] ✅ Function result logged: {result}")
     
     async def close(self):
         """Close the Gemini connection"""
-        if self.session:
-            try:
-                self.session.close()
-                print(f"[{self.ucid}] 🔌 Gemini connection closed")
-            except Exception as e:
-                print(f"[{self.ucid}] ⚠️  Error closing Gemini connection: {e}")
-        
         self.connected = False
+        # Session will be closed automatically by context manager
+        print(f"[{self.ucid}] 🔌 Gemini connection closed")
     
     def is_connected(self) -> bool:
         """Check if connection is active"""
@@ -207,4 +194,3 @@ def create_gemini_connection(ucid: str, agent_instructions: str) -> GeminiConnec
         GeminiConnection instance
     """
     return GeminiConnection(ucid, agent_instructions)
-
