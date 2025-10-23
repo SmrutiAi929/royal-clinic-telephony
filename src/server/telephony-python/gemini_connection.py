@@ -19,10 +19,10 @@ TRANSFER_TOOL = types.Tool(
             name="transfer_call",
             description="Transfer the call to a Mahindra dealer. Use after collecting customer details OR if customer requests to speak with a human.",
             parameters=types.Schema(
-                type=types.Type.OBJECT,
+                type="OBJECT",
                 properties={
                     "reason": types.Schema(
-                        type=types.Type.STRING,
+                        type="STRING",
                         description="Reason for transfer",
                         enum=["data_collected", "customer_request", "issue_resolution"]
                     )
