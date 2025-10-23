@@ -430,86 +430,92 @@ async def handle_gemini_connection(session: Session):
     ucid = session.ucid
     
     try:
-        # Create and connect to Gemini Live API
-        session.gemini_connection = create_gemini_connection(ucid, AGENT_INSTRUCTIONS)
-        connected = await session.gemini_connection.connect()
+        # Create Gemini connection
+        gemini_conn = create_gemini_connection(ucid, AGENT_INSTRUCTIONS)
+        connection_manager = await gemini_conn.connect()
         
-        if not connected:
-            print(f"[{ucid}] ❌ Failed to connect to Gemini")
+        if not connection_manager:
+            print(f"[{ucid}] ❌ Failed to get Gemini connection")
             return
         
-        print(f"[{ucid}] ✅ Gemini session configured and ready")
-        
-        # Handle Gemini messages
-        async for event in session.gemini_connection.receive_messages():
-            if not session.connected:
-                break
+        # Use async context manager for the session
+        async with connection_manager as gemini_session:
+            session.gemini_connection = gemini_conn
+            gemini_conn.session = gemini_session
+            gemini_conn.connected = True
             
-            try:
-                event_type = event.get("type")
+            print(f"[{ucid}] ✅ Gemini session connected and ready")
+            
+            # Handle Gemini messages
+            async for event in gemini_conn.receive_messages():
+                if not session.connected:
+                    break
                 
-                # Handle transcript (user or assistant)
-                if event_type == "transcript":
-                    role = event.get("role", "assistant")
-                    text = event.get("text", "")
+                try:
+                    event_type = event.get("type")
                     
-                    if text:
-                        if role == "assistant":
-                            print(f"[{ucid}] 🔊 Assistant: {text}")
-                            # Deduplicate
-                            recent_transcripts = session.rich_transcript[-3:] if len(session.rich_transcript) >= 3 else session.rich_transcript
-                            is_duplicate = any(
-                                entry.get("role") == "assistant" and 
-                                entry.get("content") == text and
-                                (time.time() - entry.get("timestamp_unix", 0)) < 5
-                                for entry in recent_transcripts
-                            )
-                            if not is_duplicate:
-                                session.add_transcript(text, "assistant")
-                        else:
-                            print(f"[{ucid}] 📝 User said: {text}")
-                            session.add_transcript(text, "user")
-                
-                # Handle audio delta
-                elif event_type == "audio_delta":
-                    audio_b64 = event.get("audio_base64")
-                    if audio_b64 and session.client_ws:
-                        # Process audio: 24kHz → 8kHz with librosa
-                        samples_8k = audio_processor.process_output_audio(audio_b64)
+                    # Handle transcript (user or assistant)
+                    if event_type == "transcript":
+                        role = event.get("role", "assistant")
+                        text = event.get("text", "")
                         
-                        # Send to telephony client
-                        payload = {
-                            "event": "media",
-                            "type": "media",
-                            "ucid": ucid,
-                            "data": {
-                                "samples": samples_8k,
-                                "bitsPerSample": 16,
-                                "sampleRate": 8000,
-                                "channelCount": 1,
-                                "numberOfFrames": len(samples_8k),
-                                "type": "data"
+                        if text:
+                            if role == "assistant":
+                                print(f"[{ucid}] 🔊 Assistant: {text}")
+                                # Deduplicate
+                                recent_transcripts = session.rich_transcript[-3:] if len(session.rich_transcript) >= 3 else session.rich_transcript
+                                is_duplicate = any(
+                                    entry.get("role") == "assistant" and 
+                                    entry.get("content") == text and
+                                    (time.time() - entry.get("timestamp_unix", 0)) < 5
+                                    for entry in recent_transcripts
+                                )
+                                if not is_duplicate:
+                                    session.add_transcript(text, "assistant")
+                            else:
+                                print(f"[{ucid}] 📝 User said: {text}")
+                                session.add_transcript(text, "user")
+                    
+                    # Handle audio delta
+                    elif event_type == "audio_delta":
+                        audio_b64 = event.get("audio_base64")
+                        if audio_b64 and session.client_ws:
+                            # Process audio: 24kHz → 8kHz with librosa
+                            samples_8k = audio_processor.process_output_audio(audio_b64)
+                            
+                            # Send to telephony client
+                            payload = {
+                                "event": "media",
+                                "type": "media",
+                                "ucid": ucid,
+                                "data": {
+                                    "samples": samples_8k,
+                                    "bitsPerSample": 16,
+                                    "sampleRate": 8000,
+                                    "channelCount": 1,
+                                    "numberOfFrames": len(samples_8k),
+                                    "type": "data"
+                                }
                             }
-                        }
-                        await session.client_ws.send(json.dumps(payload))
-                
-                # Handle function call
-                elif event_type == "function_call":
-                    function_name = event.get("name")
-                    arguments = event.get("arguments", "{}")
+                            await session.client_ws.send(json.dumps(payload))
                     
-                    if function_name == "transfer_call":
-                        args = json.loads(arguments)
-                        reason = args.get("reason", "data_collected")
+                    # Handle function call
+                    elif event_type == "function_call":
+                        function_name = event.get("name")
+                        arguments = event.get("arguments", "{}")
                         
-                        print(f"[{ucid}] 🔄 Processing transfer_call - Reason: {reason}")
-                        
-                        # Gemini handles function responses differently
-                        # Execute transfer in background
-                        asyncio.create_task(handle_transfer_call(session, reason))
-                
-            except Exception as e:
-                print(f"[{ucid}] ❌ Error processing Gemini event: {e}")
+                        if function_name == "transfer_call":
+                            args = json.loads(arguments)
+                            reason = args.get("reason", "data_collected")
+                            
+                            print(f"[{ucid}] 🔄 Processing transfer_call - Reason: {reason}")
+                            
+                            # Gemini handles function responses differently
+                            # Execute transfer in background
+                            asyncio.create_task(handle_transfer_call(session, reason))
+                    
+                except Exception as e:
+                    print(f"[{ucid}] ❌ Error processing Gemini event: {e}")
                 
     except Exception as e:
         print(f"[{ucid}] ❌ Gemini connection error: {e}")

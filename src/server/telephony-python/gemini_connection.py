@@ -50,12 +50,12 @@ class GeminiConnection:
         self.session = None
         self.connected = False
         
-    async def connect(self) -> bool:
+    async def connect(self):
         """
-        Connect to Gemini Live API
+        Connect to Gemini Live API and return the context manager
         
         Returns:
-            True if connected successfully
+            Context manager for the session
         """
         try:
             # Initialize Gemini client
@@ -68,19 +68,16 @@ class GeminiConnection:
                 "tools": [TRANSFER_TOOL],
             }
             
-            # Connect to Live API
-            self.session = await self.client.aio.live.connect(
+            # Return the connection context manager (don't await it)
+            print(f"[{self.ucid}] 🤖 Connecting to Gemini Live API ({Config.GEMINI_MODEL})")
+            return self.client.aio.live.connect(
                 model=Config.GEMINI_MODEL,
                 config=config
             )
             
-            self.connected = True
-            print(f"[{self.ucid}] 🤖 Connected to Gemini Live API ({Config.GEMINI_MODEL})")
-            return True
-            
         except Exception as e:
-            print(f"[{self.ucid}] ❌ Gemini connection failed: {e}")
-            return False
+            print(f"[{self.ucid}] ❌ Gemini connection setup failed: {e}")
+            return None
     
     async def send_audio(self, audio_base64: str):
         """
