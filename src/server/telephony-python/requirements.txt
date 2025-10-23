@@ -2,7 +2,7 @@
 # For high-quality audio processing with librosa
 
 # WebSocket server and client
-websockets==12.0
+websockets>=13.0  # Required by google-genai
 websocket-client==1.7.0
 
 # Audio processing (KEY: librosa for professional resampling)
