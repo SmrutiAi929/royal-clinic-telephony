@@ -518,13 +518,12 @@ async def handle_gemini_connection(session: Session):
             await session.gemini_connection.close()
 
 
-async def handle_client(websocket, path):
+async def handle_client(websocket):
     """
     Handle incoming WebSocket connection from telephony client
     
     Args:
         websocket: WebSocket connection
-        path: Request path
     """
     ucid = str(uuid.uuid4())
     session = Session(ucid, websocket)
