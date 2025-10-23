@@ -17,10 +17,10 @@ TRANSFER_TOOL = types.FunctionDeclaration(
     name="transfer_call",
     description="Transfer the call to a Mahindra dealer. Use after collecting customer details OR if customer requests to speak with a human.",
     parameters={
-        "type": "object",
+        "type": "OBJECT",
         "properties": {
             "reason": {
-                "type": "string",
+                "type": "STRING",
                 "description": "Reason for transfer",
                 "enum": ["data_collected", "customer_request", "issue_resolution"]
             }
