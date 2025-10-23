@@ -24,3 +24,6 @@ aiofiles==23.2.1
 # JSON handling
 ujson==5.9.0
 
+# Google Gemini Live API
+google-genai==0.3.0
+

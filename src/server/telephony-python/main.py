@@ -22,13 +22,14 @@ from pathlib import Path
 
 from config import Config
 from audio_processor import get_audio_processor
+from gemini_connection import create_gemini_connection
 
 # Initialize configuration
 Config.validate()
 Config.print_config()
 
-# Get audio processor
-audio_processor = get_audio_processor(Config.SAMPLE_RATE_TELEPHONY, Config.SAMPLE_RATE_OPENAI)
+# Get audio processor for Gemini
+audio_processor = get_audio_processor(Config.SAMPLE_RATE_TELEPHONY, Config.SAMPLE_RATE_GEMINI_IN, Config.SAMPLE_RATE_GEMINI_OUT)
 
 # Ensure data directory exists
 Path(Config.DATA_DIR).mkdir(parents=True, exist_ok=True)
@@ -40,7 +41,7 @@ class Session:
     def __init__(self, ucid: str, client_ws):
         self.ucid = ucid
         self.client_ws = client_ws
-        self.openai_ws = None
+        self.gemini_connection = None  # Changed from openai_ws to gemini_connection
         self.transcripts = []
         self.rich_transcript = []
         self.start_time = time.time()
@@ -419,9 +420,9 @@ async def handle_transfer_call(session: Session, reason: str):
         print(f"[{ucid}] ❌ Transfer API failed - call will continue")
 
 
-async def handle_openai_connection(session: Session):
+async def handle_gemini_connection(session: Session):
     """
-    Handle OpenAI Realtime API WebSocket connection
+    Handle Gemini Live API connection
     
     Args:
         session: Session object
@@ -429,67 +430,54 @@ async def handle_openai_connection(session: Session):
     ucid = session.ucid
     
     try:
-        # Connect to OpenAI Realtime API
-        openai_url = f"wss://api.openai.com/v1/realtime?model={Config.VOICEAGENT_MODEL}"
-        headers = {
-            "Authorization": f"Bearer {Config.OPENAI_API_KEY}",
-            "OpenAI-Beta": "realtime=v1"
-        }
+        # Create and connect to Gemini Live API
+        session.gemini_connection = create_gemini_connection(ucid, AGENT_INSTRUCTIONS)
+        connected = await session.gemini_connection.connect()
         
-        session.openai_ws = await websockets.connect(openai_url, extra_headers=headers)
-        print(f"[{ucid}] 🤖 Connected to VoiceAgent Realtime API")
+        if not connected:
+            print(f"[{ucid}] ❌ Failed to connect to Gemini")
+            return
         
-        # Send session configuration
-        session_config = {
-            "type": "session.update",
-            "session": {
-                "modalities": ["text", "audio"],
-                "instructions": AGENT_INSTRUCTIONS,
-                "voice": "alloy",
-                "input_audio_format": "pcm16",
-                "output_audio_format": "pcm16",
-                "input_audio_transcription": {
-                    "model": "whisper-1"
-                },
-                "turn_detection": {
-                    "type": "server_vad",
-                    "threshold": Config.VAD_THRESHOLD,
-                    "prefix_padding_ms": Config.VAD_PREFIX_PADDING_MS,
-                    "silence_duration_ms": Config.VAD_SILENCE_DURATION_MS
-                },
-                "tools": [TRANSFER_TOOL],
-                "tool_choice": "auto",
-                "temperature": 0.7
-            }
-        }
+        print(f"[{ucid}] ✅ Gemini session configured and ready")
         
-        await session.openai_ws.send(json.dumps(session_config))
-        print(f"[{ucid}] 📤 Session configuration sent")
-        
-        # Handle OpenAI messages
-        async for message in session.openai_ws:
+        # Handle Gemini messages
+        async for event in session.gemini_connection.receive_messages():
             if not session.connected:
                 break
             
             try:
-                event = json.loads(message)
                 event_type = event.get("type")
                 
-                # Transcription completed
-                if event_type == "conversation.item.input_audio_transcription.completed":
-                    transcript = event.get("transcript", "")
-                    if transcript:
-                        print(f"[{ucid}] 📝 User said: {transcript}")
-                        session.add_transcript(transcript, "user")
+                # Handle transcript (user or assistant)
+                if event_type == "transcript":
+                    role = event.get("role", "assistant")
+                    text = event.get("text", "")
+                    
+                    if text:
+                        if role == "assistant":
+                            print(f"[{ucid}] 🔊 Assistant: {text}")
+                            # Deduplicate
+                            recent_transcripts = session.rich_transcript[-3:] if len(session.rich_transcript) >= 3 else session.rich_transcript
+                            is_duplicate = any(
+                                entry.get("role") == "assistant" and 
+                                entry.get("content") == text and
+                                (time.time() - entry.get("timestamp_unix", 0)) < 5
+                                for entry in recent_transcripts
+                            )
+                            if not is_duplicate:
+                                session.add_transcript(text, "assistant")
+                        else:
+                            print(f"[{ucid}] 📝 User said: {text}")
+                            session.add_transcript(text, "user")
                 
-                # Assistant audio response
-                elif event_type == "response.audio.delta":
-                    audio_b64 = event.get("delta")
+                # Handle audio delta
+                elif event_type == "audio_delta":
+                    audio_b64 = event.get("audio_base64")
                     if audio_b64 and session.client_ws:
                         # Process audio: 24kHz → 8kHz with librosa
                         samples_8k = audio_processor.process_output_audio(audio_b64)
                         
-                        # Send to telephony client with complete metadata (matching TypeScript format)
+                        # Send to telephony client
                         payload = {
                             "event": "media",
                             "type": "media",
@@ -497,40 +485,17 @@ async def handle_openai_connection(session: Session):
                             "data": {
                                 "samples": samples_8k,
                                 "bitsPerSample": 16,
-                                "sampleRate": 8000,      # CRITICAL: Tell Waybeo this is 8kHz audio!
+                                "sampleRate": 8000,
                                 "channelCount": 1,
                                 "numberOfFrames": len(samples_8k),
                                 "type": "data"
                             }
                         }
-                        
                         await session.client_ws.send(json.dumps(payload))
                 
-                # Assistant transcript (complete sentences, not word-by-word)
-                elif event_type == "response.audio_transcript.done":
-                    transcript = event.get("transcript", "")
-                    if transcript:
-                        print(f"[{ucid}] 🔊 Assistant audio transcript: {transcript}")
-                        
-                        # Deduplicate: Check if this exact text was already added recently
-                        recent_transcripts = session.rich_transcript[-3:] if len(session.rich_transcript) >= 3 else session.rich_transcript
-                        is_duplicate = any(
-                            entry.get("role") == "assistant" and 
-                            entry.get("content") == transcript and
-                            (time.time() - entry.get("timestamp_unix", 0)) < 5  # Within 5 seconds
-                            for entry in recent_transcripts
-                        )
-                        
-                        if not is_duplicate:
-                            session.add_transcript(transcript, "assistant")
-                            print(f"[{ucid}] 📋 Assistant response added to rich transcript")
-                        else:
-                            print(f"[{ucid}] 🚫 Skipped duplicate assistant response")
-                
-                # Function call
-                elif event_type == "response.function_call_arguments.done":
+                # Handle function call
+                elif event_type == "function_call":
                     function_name = event.get("name")
-                    call_id = event.get("call_id")
                     arguments = event.get("arguments", "{}")
                     
                     if function_name == "transfer_call":
@@ -539,39 +504,18 @@ async def handle_openai_connection(session: Session):
                         
                         print(f"[{ucid}] 🔄 Processing transfer_call - Reason: {reason}")
                         
-                        # CRITICAL FIX: Send function response IMMEDIATELY (don't wait for transfer)
-                        # This allows agent to generate speech response without blocking
-                        if session and session.openai_ws:
-                            await session.openai_ws.send(json.dumps({
-                                "type": "conversation.item.create",
-                                "item": {
-                                    "type": "function_call_output",
-                                    "call_id": call_id,
-                                    "output": json.dumps({
-                                        "success": True,
-                                        "message": "Transfer initiated successfully"
-                                    })
-                                }
-                            }))
-                            
-                            # Trigger response - agent can now speak
-                            await session.openai_ws.send(json.dumps({"type": "response.create"}))
-                            
-                            print(f"[{ucid}] ✅ Function response sent - agent can now generate speech")
-                        
-                        # Execute transfer in background (with delay) - doesn't block agent
+                        # Gemini handles function responses differently
+                        # Execute transfer in background
                         asyncio.create_task(handle_transfer_call(session, reason))
                 
-            except json.JSONDecodeError:
-                print(f"[{ucid}] ⚠️  Invalid JSON from OpenAI")
             except Exception as e:
-                print(f"[{ucid}] ❌ Error processing OpenAI event: {e}")
+                print(f"[{ucid}] ❌ Error processing Gemini event: {e}")
                 
     except Exception as e:
-        print(f"[{ucid}] ❌ OpenAI connection error: {e}")
+        print(f"[{ucid}] ❌ Gemini connection error: {e}")
     finally:
-        if session.openai_ws:
-            await session.openai_ws.close()
+        if session.gemini_connection:
+            await session.gemini_connection.close()
 
 
 async def handle_client(websocket, path):
@@ -587,8 +531,8 @@ async def handle_client(websocket, path):
     sessions[ucid] = session
     
     try:
-        # Start OpenAI connection
-        openai_task = asyncio.create_task(handle_openai_connection(session))
+        # Start Gemini connection
+        gemini_task = asyncio.create_task(handle_gemini_connection(session))
         
         # Handle client messages
         async for message in websocket:
@@ -609,16 +553,13 @@ async def handle_client(websocket, path):
                 
                 elif event == "media" and msg.get("data"):
                     samples = msg["data"].get("samples", [])
-                    if samples and session.openai_ws:
-                        # Process audio: 8kHz → 24kHz with librosa
+                    if samples and session.gemini_connection and session.gemini_connection.is_connected():
+                        # Process audio: 8kHz → 16kHz with librosa
                         samples_array = audio_processor.samples_to_array(samples)
                         audio_b64 = audio_processor.process_input_audio(samples_array)
                         
-                        # Send to OpenAI
-                        await session.openai_ws.send(json.dumps({
-                            "type": "input_audio_buffer.append",
-                            "audio": audio_b64
-                        }))
+                        # Send to Gemini
+                        await session.gemini_connection.send_audio(audio_b64)
                 
             except json.JSONDecodeError:
                 print(f"[{ucid}] ⚠️  Invalid JSON from client")
@@ -643,16 +584,16 @@ async def handle_client(websocket, path):
         
         session.connected = False
         
-        # Close OpenAI WebSocket if still open
-        if session.openai_ws and not session.openai_ws.closed:
+        # Close Gemini connection if still open
+        if session.gemini_connection:
             try:
-                await session.openai_ws.close()
+                await session.gemini_connection.close()
             except:
                 pass
         
-        # Cancel OpenAI task if still running
-        if 'openai_task' in locals() and not openai_task.done():
-            openai_task.cancel()
+        # Cancel Gemini task if still running
+        if 'gemini_task' in locals() and not gemini_task.done():
+            gemini_task.cancel()
         
         # 🔄 NEW: Save complete transcript for async processing
         if not session.transcript_saved:

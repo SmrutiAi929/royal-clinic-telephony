@@ -15,22 +15,25 @@ class AudioProcessor:
     superior audio quality that eliminates white noise.
     """
     
-    def __init__(self, telephony_sr: int = 8000, openai_sr: int = 24000):
+    def __init__(self, telephony_sr: int = 8000, gemini_in_sr: int = 16000, gemini_out_sr: int = 24000):
         """
-        Initialize audio processor
+        Initialize audio processor for Gemini Live API
         
         Args:
             telephony_sr: Sample rate from telephony vendor (8kHz)
-            openai_sr: Sample rate for OpenAI Realtime API (24kHz)
+            gemini_in_sr: Sample rate for Gemini input (16kHz)
+            gemini_out_sr: Sample rate for Gemini output (24kHz)
         """
         self.telephony_sr = telephony_sr
-        self.openai_sr = openai_sr
-        self.resample_ratio_up = openai_sr / telephony_sr  # 3.0
-        self.resample_ratio_down = telephony_sr / openai_sr  # 0.333...
+        self.gemini_in_sr = gemini_in_sr
+        self.gemini_out_sr = gemini_out_sr
+        self.resample_ratio_up = gemini_in_sr / telephony_sr  # 2.0 (8kHz -> 16kHz)
+        self.resample_ratio_down = telephony_sr / gemini_out_sr  # 0.333... (24kHz -> 8kHz)
         
-        print(f"🎵 Audio Processor initialized:")
+        print(f"🎵 Audio Processor initialized (Gemini Live API):")
         print(f"   Telephony: {telephony_sr}Hz")
-        print(f"   OpenAI: {openai_sr}Hz")
+        print(f"   Gemini Input: {gemini_in_sr}Hz")
+        print(f"   Gemini Output: {gemini_out_sr}Hz")
         print(f"   Upsampling ratio: {self.resample_ratio_up}x")
         print(f"   Downsampling ratio: {self.resample_ratio_down:.3f}x")
         print(f"   Method: librosa (linear - smoothest)")
@@ -67,18 +70,18 @@ class AudioProcessor:
         # Convert to int16 with proper rounding
         return np.round(samples * 32767.0).astype(np.int16)
     
-    def upsample_8k_to_24k(self, samples_8k: np.ndarray) -> np.ndarray:
+    def upsample_8k_to_16k(self, samples_8k: np.ndarray) -> np.ndarray:
         """
-        Upsample from 8kHz to 24kHz using librosa
+        Upsample from 8kHz to 16kHz using librosa
         
-        This is the INPUT audio processing:
-        Telephony (8kHz) → OpenAI (24kHz)
+        This is the INPUT audio processing for Gemini:
+        Telephony (8kHz) → Gemini (16kHz)
         
         Args:
             samples_8k: numpy array of int16 samples at 8kHz
             
         Returns:
-            numpy array of int16 samples at 24kHz
+            numpy array of int16 samples at 16kHz
         """
         if len(samples_8k) == 0:
             return np.array([], dtype=np.int16)
@@ -88,24 +91,24 @@ class AudioProcessor:
         
         # Resample using librosa with linear interpolation (smoothest, no ringing artifacts)
         # This provides the cleanest sound for voice
-        samples_24k_float = librosa.resample(
+        samples_16k_float = librosa.resample(
             samples_float,
             orig_sr=self.telephony_sr,
-            target_sr=self.openai_sr,
+            target_sr=self.gemini_in_sr,
             res_type='linear'
         )
         
         # Convert back to int16
-        samples_24k = self.float32_to_int16(samples_24k_float)
+        samples_16k = self.float32_to_int16(samples_16k_float)
         
-        return samples_24k
+        return samples_16k
     
     def downsample_24k_to_8k(self, samples_24k: np.ndarray) -> np.ndarray:
         """
         Downsample from 24kHz to 8kHz using librosa
         
-        This is the OUTPUT audio processing:
-        OpenAI (24kHz) → Telephony (8kHz)
+        This is the OUTPUT audio processing for Gemini:
+        Gemini (24kHz) → Telephony (8kHz)
         
         Args:
             samples_24k: numpy array of int16 samples at 24kHz
@@ -123,7 +126,7 @@ class AudioProcessor:
         # This provides the cleanest sound for voice
         samples_8k_float = librosa.resample(
             samples_float,
-            orig_sr=self.openai_sr,
+            orig_sr=self.gemini_out_sr,
             target_sr=self.telephony_sr,
             res_type='linear'
         )
@@ -160,29 +163,29 @@ class AudioProcessor:
     
     def process_input_audio(self, samples_8k: np.ndarray) -> str:
         """
-        Process input audio from telephony: 8kHz → 24kHz → base64
+        Process input audio from telephony: 8kHz → 16kHz → base64 (for Gemini)
         
         Args:
             samples_8k: int16 audio samples at 8kHz
             
         Returns:
-            base64 encoded audio for OpenAI
+            base64 encoded audio for Gemini
         """
-        # Upsample to 24kHz
-        samples_24k = self.upsample_8k_to_24k(samples_8k)
+        # Upsample to 16kHz for Gemini
+        samples_16k = self.upsample_8k_to_16k(samples_8k)
         
         # Convert to bytes and encode to base64
-        audio_bytes = samples_24k.tobytes()
+        audio_bytes = samples_16k.tobytes()
         audio_b64 = base64.b64encode(audio_bytes).decode('utf-8')
         
         return audio_b64
     
     def process_output_audio(self, audio_b64: str) -> List[int]:
         """
-        Process output audio from OpenAI: base64 → 24kHz → 8kHz
+        Process output audio from Gemini: base64 → 24kHz → 8kHz
         
         Args:
-            audio_b64: base64 encoded audio from OpenAI
+            audio_b64: base64 encoded audio from Gemini
             
         Returns:
             list of int16 audio samples at 8kHz (for JSON serialization)
@@ -214,19 +217,20 @@ class AudioProcessor:
 # Global audio processor instance
 _audio_processor = None
 
-def get_audio_processor(telephony_sr: int = 8000, openai_sr: int = 24000) -> AudioProcessor:
+def get_audio_processor(telephony_sr: int = 8000, gemini_in_sr: int = 16000, gemini_out_sr: int = 24000) -> AudioProcessor:
     """
     Get global audio processor instance (singleton)
     
     Args:
         telephony_sr: Sample rate from telephony vendor
-        openai_sr: Sample rate for OpenAI
+        gemini_in_sr: Sample rate for Gemini input
+        gemini_out_sr: Sample rate for Gemini output
         
     Returns:
         AudioProcessor instance
     """
     global _audio_processor
     if _audio_processor is None:
-        _audio_processor = AudioProcessor(telephony_sr, openai_sr)
+        _audio_processor = AudioProcessor(telephony_sr, gemini_in_sr, gemini_out_sr)
     return _audio_processor
 
