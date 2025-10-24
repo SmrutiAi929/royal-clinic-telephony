@@ -125,11 +125,14 @@ class GeminiConnection:
             return
         
         try:
+            message_count = 0
             # Iterate over responses from the session
             async for response in self.session.receive():
-                # Debug: Print response structure for first few messages
-                # Uncomment for debugging:
-                # print(f"[{self.ucid}] 📥 Response type: {type(response)}, attrs: {dir(response)}")
+                # Debug: Print response structure for first 3 messages
+                message_count += 1
+                if message_count <= 3:
+                    print(f"[{self.ucid}] 📥 Message #{message_count} type: {type(response).__name__}")
+                    print(f"[{self.ucid}] 📥 Available attrs: {[attr for attr in dir(response) if not attr.startswith('_')]}")
                 
                 # Handle setup complete
                 if hasattr(response, 'setup_complete') and response.setup_complete:
