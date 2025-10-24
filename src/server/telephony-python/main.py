@@ -48,6 +48,10 @@ class Session:
         self.connected = True
         self.transcript_saved = False  # Track if transcript was already saved (e.g., during transfer)
         
+        # Audio buffering for consistent chunk sizes
+        self.audio_buffer = []  # Buffer to accumulate small audio chunks
+        self.target_chunk_size = 800  # Target ~100ms at 8kHz (800 samples = 100ms)
+        
         print(f"[{ucid}] 📞 New session created")
     
     def add_transcript(self, text: str, role: str = "user"):
@@ -63,6 +67,65 @@ class Session:
     def get_duration(self) -> int:
         """Get call duration in milliseconds"""
         return int((time.time() - self.start_time) * 1000)
+    
+    async def buffer_and_send_audio(self, samples: list):
+        """
+        Buffer audio samples and send in consistent chunks
+        
+        Small chunks (40ms) cause jitter in telephony playback.
+        This accumulates samples and sends ~100ms chunks for smooth playback.
+        """
+        if not self.client_ws or not samples:
+            return
+        
+        # Add to buffer
+        self.audio_buffer.extend(samples)
+        
+        # Send chunks when buffer reaches target size
+        while len(self.audio_buffer) >= self.target_chunk_size:
+            # Extract chunk
+            chunk = self.audio_buffer[:self.target_chunk_size]
+            self.audio_buffer = self.audio_buffer[self.target_chunk_size:]
+            
+            # Send to telephony
+            payload = {
+                "event": "media",
+                "type": "media",
+                "ucid": self.ucid,
+                "data": {
+                    "samples": chunk,
+                    "bitsPerSample": 16,
+                    "sampleRate": 8000,
+                    "channelCount": 1,
+                    "numberOfFrames": len(chunk),
+                    "type": "data"
+                }
+            }
+            
+            await self.client_ws.send(ujson.dumps(payload))
+    
+    async def flush_audio_buffer(self):
+        """Flush remaining audio in buffer (call at end of speech)"""
+        if not self.client_ws or not self.audio_buffer:
+            return
+        
+        # Send remaining samples
+        payload = {
+            "event": "media",
+            "type": "media",
+            "ucid": self.ucid,
+            "data": {
+                "samples": self.audio_buffer,
+                "bitsPerSample": 16,
+                "sampleRate": 8000,
+                "channelCount": 1,
+                "numberOfFrames": len(self.audio_buffer),
+                "type": "data"
+            }
+        }
+        
+        await self.client_ws.send(ujson.dumps(payload))
+        self.audio_buffer = []
 
 
 # Active sessions
@@ -483,21 +546,15 @@ async def handle_gemini_connection(session: Session):
                             # Process audio: 24kHz → 8kHz with librosa
                             samples_8k = audio_processor.process_output_audio(audio_b64)
                             
-                            # Send to telephony client
-                            payload = {
-                                "event": "media",
-                                "type": "media",
-                                "ucid": ucid,
-                                "data": {
-                                    "samples": samples_8k,
-                                    "bitsPerSample": 16,
-                                    "sampleRate": 8000,
-                                    "channelCount": 1,
-                                    "numberOfFrames": len(samples_8k),
-                                    "type": "data"
-                                }
-                            }
-                            await session.client_ws.send(json.dumps(payload))
+                            # Buffer and send in consistent chunks (eliminates jitter from tiny chunks)
+                            await session.buffer_and_send_audio(samples_8k)
+                    
+                    # Handle turn complete or interrupted (flush buffer)
+                    elif event_type in ["turn_complete", "interrupted"]:
+                        # Flush any remaining buffered audio
+                        await session.flush_audio_buffer()
+                        if event_type == "interrupted":
+                            print(f"[{ucid}] 🔄 Model generation interrupted")
                     
                     # Handle function call
                     elif event_type == "function_call":
@@ -520,6 +577,8 @@ async def handle_gemini_connection(session: Session):
     except Exception as e:
         print(f"[{ucid}] ❌ Gemini connection error: {e}")
     finally:
+        # Flush any remaining buffered audio before closing
+        await session.flush_audio_buffer()
         if session.gemini_connection:
             await session.gemini_connection.close()
 
