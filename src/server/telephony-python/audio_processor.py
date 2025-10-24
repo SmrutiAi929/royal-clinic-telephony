@@ -33,12 +33,12 @@ class AudioProcessor:
         print(f"🎵 Audio Processor initialized (Gemini Live API):")
         print(f"   Telephony: {telephony_sr}Hz")
         print(f"   Gemini Input: {gemini_in_sr}Hz")
-        print(f"   Gemini Output: {gemini_out_sr}Hz (claimed by MIME)")
+        print(f"   Gemini Output: {gemini_out_sr}Hz (from MIME type)")
         print(f"   Upsampling ratio: {self.resample_ratio_up}x")
         print(f"   Downsampling ratio: {self.resample_ratio_down:.3f}x")
         print(f"   Upsample method: librosa (linear)")
-        print(f"   🔬 DIAGNOSTIC: NO downsampling (pass-through test)")
-        print(f"   Anti-distortion: 90% gain + rounding")
+        print(f"   Downsample method: decimation (every 3rd sample)")
+        print(f"   🔍 Detailed logging enabled for first 5 audio chunks")
     
     def int16_to_float32(self, samples: np.ndarray) -> np.ndarray:
         """
@@ -106,25 +106,24 @@ class AudioProcessor:
     
     def downsample_gemini_to_8k(self, samples_gemini: np.ndarray) -> np.ndarray:
         """
-        DIAGNOSTIC TEST: Return audio WITHOUT downsampling
+        Downsample from 24kHz to 8kHz using simple decimation
         
-        This will help us determine:
-        - If audio plays 3x FASTER → Gemini IS outputting 24kHz, we SHOULD downsample
-        - If audio plays NORMAL speed → Gemini is actually outputting 8kHz (MIME type is wrong)
-        - If audio still SLOW → Problem is elsewhere
+        Takes every 3rd sample: 24000 / 3 = 8000 Hz
+        This is the simplest, most direct downsampling method.
         
         Args:
-            samples_gemini: numpy array of int16 samples at Gemini output rate
+            samples_gemini: numpy array of int16 samples at 24kHz
             
         Returns:
-            numpy array of int16 samples (NO PROCESSING)
+            numpy array of int16 samples at 8kHz
         """
         if len(samples_gemini) == 0:
             return np.array([], dtype=np.int16)
         
-        # DIAGNOSTIC: Return audio as-is, no downsampling
-        print(f"🔬 DIAGNOSTIC: Passing through {len(samples_gemini)} samples WITHOUT downsampling")
-        return samples_gemini
+        # Simple decimation: take every 3rd sample
+        samples_8k = samples_gemini[::3]
+        
+        return samples_8k
     
     def apply_fade(self, samples: np.ndarray, fade_samples: int = 16) -> np.ndarray:
         """
@@ -186,8 +185,25 @@ class AudioProcessor:
         # Convert to numpy array (Gemini output rate - 24kHz int16)
         samples_gemini = np.frombuffer(audio_bytes, dtype=np.int16)
         
+        # Debug logging for first few chunks
+        if not hasattr(self, '_audio_chunk_count'):
+            self._audio_chunk_count = 0
+        self._audio_chunk_count += 1
+        
+        if self._audio_chunk_count <= 5:
+            duration_ms_in = (len(samples_gemini) / self.gemini_out_sr) * 1000
+            print(f"🔊 Audio chunk #{self._audio_chunk_count} BEFORE processing:")
+            print(f"   Received: {len(samples_gemini)} samples @ {self.gemini_out_sr}Hz = {duration_ms_in:.1f}ms of audio")
+        
         # Downsample to 8kHz
         samples_8k = self.downsample_gemini_to_8k(samples_gemini)
+        
+        if self._audio_chunk_count <= 5:
+            duration_ms_out = (len(samples_8k) / self.telephony_sr) * 1000
+            ratio = len(samples_gemini) / len(samples_8k) if len(samples_8k) > 0 else 0
+            print(f"   Sending: {len(samples_8k)} samples @ {self.telephony_sr}Hz = {duration_ms_out:.1f}ms of audio")
+            print(f"   Downsample ratio: {ratio:.2f}:1 (expected 3.0:1)")
+            print(f"   Duration match: {duration_ms_in:.1f}ms → {duration_ms_out:.1f}ms (should be equal!)")
         
         # Apply fade to prevent clicks
         samples_8k = self.apply_fade(samples_8k)
