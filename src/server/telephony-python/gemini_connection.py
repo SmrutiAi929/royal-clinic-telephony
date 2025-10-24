@@ -104,6 +104,17 @@ class GeminiConnection:
             # Decode base64 to bytes
             audio_bytes = base64.b64decode(audio_base64)
             
+            # Debug: Log first few chunks being sent
+            if not hasattr(self, '_send_count'):
+                self._send_count = 0
+            self._send_count += 1
+            
+            if self._send_count <= 3:
+                print(f"[{self.ucid}] 📤 Sending audio chunk #{self._send_count}:")
+                print(f"[{self.ucid}]    Bytes: {len(audio_bytes)}")
+                print(f"[{self.ucid}]    Expected samples: {len(audio_bytes) // 2} (PCM16)")
+                print(f"[{self.ucid}]    MIME: audio/pcm;rate=16000")
+            
             # Create Blob with proper MIME type for PCM16 at 16kHz
             # According to Live API docs: audio field expects Blob with mime_type
             audio_blob = types.Blob(
@@ -115,9 +126,15 @@ class GeminiConnection:
             await self.session.send(input=audio_blob, end_of_turn=False)
             
         except Exception as e:
-            print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
-            import traceback
-            traceback.print_exc()
+            # Don't log connection closed errors (expected when call ends)
+            import websockets.exceptions
+            if isinstance(e, websockets.exceptions.ConnectionClosed):
+                print(f"[{self.ucid}] 🔌 Gemini connection closed while sending audio")
+                self.connected = False
+            else:
+                print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
+                import traceback
+                traceback.print_exc()
     
     async def receive_messages(self):
         """
@@ -183,9 +200,19 @@ class GeminiConnection:
                                 if hasattr(part, 'inline_data') and part.inline_data:
                                     inline_data = part.inline_data
                                     if hasattr(inline_data, 'data') and inline_data.data:
-                                        # Debug: Check MIME type to determine sample rate
-                                        if message_count <= 5 and hasattr(inline_data, 'mime_type'):
-                                            print(f"[{self.ucid}] 🎵 Audio MIME type: {inline_data.mime_type}")
+                                        # Debug: Check MIME type and data size
+                                        if message_count <= 5:
+                                            mime = getattr(inline_data, 'mime_type', 'unknown')
+                                            data_len = len(inline_data.data)
+                                            print(f"[{self.ucid}] 🎵 Audio chunk #{message_count}:")
+                                            print(f"[{self.ucid}]    MIME: {mime}")
+                                            print(f"[{self.ucid}]    Bytes: {data_len}")
+                                            print(f"[{self.ucid}]    Samples: {data_len // 2} (if PCM16)")
+                                            if data_len >= 2:
+                                                # Show first sample as sanity check
+                                                import struct
+                                                first_sample = struct.unpack('<h', inline_data.data[:2])[0]
+                                                print(f"[{self.ucid}]    First sample: {first_sample}")
                                         
                                         audio_b64 = base64.b64encode(inline_data.data).decode('utf-8')
                                         yield {
