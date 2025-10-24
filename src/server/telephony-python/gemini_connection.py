@@ -67,7 +67,7 @@ class GeminiConnection:
             # Initialize Gemini client
             self.client = genai.Client(api_key=Config.GEMINI_API_KEY)
             
-            # Create proper LiveConnectConfig
+            # Create proper LiveConnectConfig with speech output configuration
             # system_instruction must be a Content object with parts
             config = types.LiveConnectConfig(
                 response_modalities=["AUDIO"],
@@ -75,6 +75,14 @@ class GeminiConnection:
                     parts=[types.Part(text=self.agent_instructions)]
                 ),
                 tools=[create_transfer_tool()],
+                # Specify speech output format explicitly
+                speech_config=types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                            voice_name="Puck"  # Natural, conversational voice
+                        )
+                    )
+                )
             )
             
             # Return the connection context manager
@@ -183,6 +191,10 @@ class GeminiConnection:
                                 if hasattr(part, 'inline_data') and part.inline_data:
                                     inline_data = part.inline_data
                                     if hasattr(inline_data, 'data') and inline_data.data:
+                                        # Debug: Check MIME type to determine sample rate
+                                        if message_count <= 5 and hasattr(inline_data, 'mime_type'):
+                                            print(f"[{self.ucid}] 🎵 Audio MIME type: {inline_data.mime_type}")
+                                        
                                         audio_b64 = base64.b64encode(inline_data.data).decode('utf-8')
                                         yield {
                                             "type": "audio_delta",
@@ -206,6 +218,10 @@ class GeminiConnection:
                 
                 # Handle direct audio data (alternative response format)
                 if hasattr(response, 'data') and response.data:
+                    # Debug: Check if there's mime_type info
+                    if message_count <= 5:
+                        print(f"[{self.ucid}] 🎵 Direct audio data received (format unknown, assuming 24kHz)")
+                    
                     audio_b64 = base64.b64encode(response.data).decode('utf-8')
                     yield {
                         "type": "audio_delta",
