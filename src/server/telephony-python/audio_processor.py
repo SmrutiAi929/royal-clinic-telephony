@@ -105,13 +105,13 @@ class AudioProcessor:
     
     def downsample_gemini_to_8k(self, samples_gemini: np.ndarray) -> np.ndarray:
         """
-        Downsample from Gemini output rate (16kHz) to 8kHz using librosa
+        Downsample from Gemini output rate (24kHz) to 8kHz using librosa
         
         This is the OUTPUT audio processing for Gemini:
-        Gemini (16kHz) → Telephony (8kHz)
+        Gemini (24kHz) → Telephony (8kHz)
         
         Args:
-            samples_gemini: numpy array of int16 samples at Gemini output rate
+            samples_gemini: numpy array of int16 samples at Gemini output rate (24kHz)
             
         Returns:
             numpy array of int16 samples at 8kHz
@@ -193,7 +193,7 @@ class AudioProcessor:
         # Decode from base64
         audio_bytes = base64.b64decode(audio_b64)
         
-        # Convert to numpy array (Gemini output rate - 16kHz int16)
+        # Convert to numpy array (Gemini output rate - 24kHz int16)
         samples_gemini = np.frombuffer(audio_bytes, dtype=np.int16)
         
         # Downsample to 8kHz
