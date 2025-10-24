@@ -67,7 +67,7 @@ class GeminiConnection:
             # Initialize Gemini client
             self.client = genai.Client(api_key=Config.GEMINI_API_KEY)
             
-            # Create proper LiveConnectConfig with speech output configuration
+            # Create proper LiveConnectConfig
             # system_instruction must be a Content object with parts
             config = types.LiveConnectConfig(
                 response_modalities=["AUDIO"],
@@ -75,14 +75,6 @@ class GeminiConnection:
                     parts=[types.Part(text=self.agent_instructions)]
                 ),
                 tools=[create_transfer_tool()],
-                # Specify speech output format explicitly
-                speech_config=types.SpeechConfig(
-                    voice_config=types.VoiceConfig(
-                        prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                            voice_name="Puck"  # Natural, conversational voice
-                        )
-                    )
-                )
             )
             
             # Return the connection context manager

@@ -103,24 +103,24 @@ class AudioProcessor:
         
         return samples_16k
     
-    def downsample_24k_to_8k(self, samples_24k: np.ndarray) -> np.ndarray:
+    def downsample_gemini_to_8k(self, samples_gemini: np.ndarray) -> np.ndarray:
         """
-        Downsample from 24kHz to 8kHz using librosa
+        Downsample from Gemini output rate (16kHz) to 8kHz using librosa
         
         This is the OUTPUT audio processing for Gemini:
-        Gemini (24kHz) → Telephony (8kHz)
+        Gemini (16kHz) → Telephony (8kHz)
         
         Args:
-            samples_24k: numpy array of int16 samples at 24kHz
+            samples_gemini: numpy array of int16 samples at Gemini output rate
             
         Returns:
             numpy array of int16 samples at 8kHz
         """
-        if len(samples_24k) == 0:
+        if len(samples_gemini) == 0:
             return np.array([], dtype=np.int16)
         
         # Convert to float32
-        samples_float = self.int16_to_float32(samples_24k)
+        samples_float = self.int16_to_float32(samples_gemini)
         
         # Resample using librosa with linear interpolation (smoothest, no ringing artifacts)
         # This provides the cleanest sound for voice
@@ -193,11 +193,11 @@ class AudioProcessor:
         # Decode from base64
         audio_bytes = base64.b64decode(audio_b64)
         
-        # Convert to numpy array (24kHz int16)
-        samples_24k = np.frombuffer(audio_bytes, dtype=np.int16)
+        # Convert to numpy array (Gemini output rate - 16kHz int16)
+        samples_gemini = np.frombuffer(audio_bytes, dtype=np.int16)
         
         # Downsample to 8kHz
-        samples_8k = self.downsample_24k_to_8k(samples_24k)
+        samples_8k = self.downsample_gemini_to_8k(samples_gemini)
         
         # Apply fade to prevent clicks
         samples_8k = self.apply_fade(samples_8k)

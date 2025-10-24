@@ -31,7 +31,7 @@ class Config:
     # Audio Configuration
     SAMPLE_RATE_TELEPHONY = 8000   # 8kHz from telephony vendors
     SAMPLE_RATE_GEMINI_IN = 16000  # 16kHz for Gemini Live API input
-    SAMPLE_RATE_GEMINI_OUT = 24000 # 24kHz for Gemini Live API output
+    SAMPLE_RATE_GEMINI_OUT = 16000 # 16kHz for Gemini Live API output (default format)
     
     # VAD Configuration (matching TypeScript version)
     VAD_THRESHOLD = float(os.getenv('VAD_THRESHOLD', 0.5))
@@ -66,8 +66,8 @@ class Config:
         print(f"🌐 Server: ws://{cls.HOST}:{cls.PORT}/ws")
         print(f"🤖 Voice API: Gemini Live API")
         print(f"📦 Model: {cls.GEMINI_MODEL}")
-        print(f"🎵 Audio: {cls.SAMPLE_RATE_TELEPHONY}Hz → {cls.SAMPLE_RATE_GEMINI_IN}Hz (input)")
-        print(f"🎵        {cls.SAMPLE_RATE_GEMINI_OUT}Hz → {cls.SAMPLE_RATE_TELEPHONY}Hz (output)")
+        print(f"🎵 Audio: {cls.SAMPLE_RATE_TELEPHONY}Hz → {cls.SAMPLE_RATE_GEMINI_IN}Hz (input, 2x upsample)")
+        print(f"🎵        {cls.SAMPLE_RATE_GEMINI_OUT}Hz → {cls.SAMPLE_RATE_TELEPHONY}Hz (output, 2x downsample)")
         print(f"🔇 VAD: Built-in Gemini VAD")
         print(f"📞 Call Transfer: {'✅ Enabled' if cls.ENABLE_CALL_TRANSFER else '❌ Disabled'}")
         print(f"📁 Transcripts: {cls.TRANSCRIPTS_DIR}")
