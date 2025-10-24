@@ -50,7 +50,8 @@ class Session:
         
         # Audio buffering for consistent chunk sizes
         self.audio_buffer = []  # Buffer to accumulate small audio chunks
-        self.target_chunk_size = 800  # Target ~100ms at 8kHz (800 samples = 100ms)
+        self.target_chunk_size = 1600  # Target ~200ms at 8kHz (1600 samples = 200ms)
+        # Larger buffer = less jitter, more stable playback
         
         print(f"[{ucid}] 📞 New session created")
     
