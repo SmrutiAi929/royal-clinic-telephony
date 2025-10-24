@@ -25,5 +25,5 @@ aiofiles==23.2.1
 ujson==5.9.0
 
 # Google Gemini Live API
-google-genai==0.3.0
+google-genai==1.46.0
 
