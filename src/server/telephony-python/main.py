@@ -102,7 +102,7 @@ class Session:
                 }
             }
             
-            await self.client_ws.send(ujson.dumps(payload))
+            await self.client_ws.send(json.dumps(payload))
     
     async def flush_audio_buffer(self):
         """Flush remaining audio in buffer (call at end of speech)"""
@@ -124,7 +124,7 @@ class Session:
             }
         }
         
-        await self.client_ws.send(ujson.dumps(payload))
+        await self.client_ws.send(json.dumps(payload))
         self.audio_buffer = []
 
 
