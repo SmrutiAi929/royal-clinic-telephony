@@ -33,11 +33,11 @@ class AudioProcessor:
         print(f"🎵 Audio Processor initialized (Gemini Live API):")
         print(f"   Telephony: {telephony_sr}Hz")
         print(f"   Gemini Input: {gemini_in_sr}Hz")
-        print(f"   Gemini Output: {gemini_out_sr}Hz")
+        print(f"   Gemini Output: {gemini_out_sr}Hz (claimed by MIME)")
         print(f"   Upsampling ratio: {self.resample_ratio_up}x")
         print(f"   Downsampling ratio: {self.resample_ratio_down:.3f}x")
         print(f"   Upsample method: librosa (linear)")
-        print(f"   Downsample method: simple decimation (every 3rd sample)")
+        print(f"   🔬 DIAGNOSTIC: NO downsampling (pass-through test)")
         print(f"   Anti-distortion: 90% gain + rounding")
     
     def int16_to_float32(self, samples: np.ndarray) -> np.ndarray:
@@ -106,27 +106,25 @@ class AudioProcessor:
     
     def downsample_gemini_to_8k(self, samples_gemini: np.ndarray) -> np.ndarray:
         """
-        Downsample from Gemini output rate (24kHz) to 8kHz using simple decimation
+        DIAGNOSTIC TEST: Return audio WITHOUT downsampling
         
-        This is the OUTPUT audio processing for Gemini:
-        Gemini (24kHz) → Telephony (8kHz) = 3:1 ratio
-        
-        Using simple decimation (take every 3rd sample) to test if librosa is causing issues.
+        This will help us determine:
+        - If audio plays 3x FASTER → Gemini IS outputting 24kHz, we SHOULD downsample
+        - If audio plays NORMAL speed → Gemini is actually outputting 8kHz (MIME type is wrong)
+        - If audio still SLOW → Problem is elsewhere
         
         Args:
-            samples_gemini: numpy array of int16 samples at Gemini output rate (24kHz)
+            samples_gemini: numpy array of int16 samples at Gemini output rate
             
         Returns:
-            numpy array of int16 samples at 8kHz
+            numpy array of int16 samples (NO PROCESSING)
         """
         if len(samples_gemini) == 0:
             return np.array([], dtype=np.int16)
         
-        # Simple decimation: take every 3rd sample (24kHz / 3 = 8kHz)
-        # This is fast and preserves timing perfectly
-        samples_8k = samples_gemini[::3]
-        
-        return samples_8k
+        # DIAGNOSTIC: Return audio as-is, no downsampling
+        print(f"🔬 DIAGNOSTIC: Passing through {len(samples_gemini)} samples WITHOUT downsampling")
+        return samples_gemini
     
     def apply_fade(self, samples: np.ndarray, fade_samples: int = 16) -> np.ndarray:
         """
