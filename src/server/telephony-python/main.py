@@ -74,59 +74,82 @@ class Session:
         Buffer audio samples and send in consistent chunks
         
         Small chunks (40ms) cause jitter in telephony playback.
-        This accumulates samples and sends ~100ms chunks for smooth playback.
+        This accumulates samples and sends ~200ms chunks for smooth playback.
         """
         if not self.client_ws or not samples:
             return
         
-        # Add to buffer
-        self.audio_buffer.extend(samples)
-        
-        # Send chunks when buffer reaches target size
-        while len(self.audio_buffer) >= self.target_chunk_size:
-            # Extract chunk
-            chunk = self.audio_buffer[:self.target_chunk_size]
-            self.audio_buffer = self.audio_buffer[self.target_chunk_size:]
+        try:
+            # Check if WebSocket is still open
+            if self.client_ws.closed:
+                return
             
-            # Send to telephony
-            payload = {
-                "event": "media",
-                "type": "media",
-                "ucid": self.ucid,
-                "data": {
-                    "samples": chunk,
-                    "bitsPerSample": 16,
-                    "sampleRate": 8000,
-                    "channelCount": 1,
-                    "numberOfFrames": len(chunk),
-                    "type": "data"
+            # Add to buffer
+            self.audio_buffer.extend(samples)
+            
+            # Send chunks when buffer reaches target size
+            while len(self.audio_buffer) >= self.target_chunk_size:
+                # Extract chunk
+                chunk = self.audio_buffer[:self.target_chunk_size]
+                self.audio_buffer = self.audio_buffer[self.target_chunk_size:]
+                
+                # Send to telephony
+                payload = {
+                    "event": "media",
+                    "type": "media",
+                    "ucid": self.ucid,
+                    "data": {
+                        "samples": chunk,
+                        "bitsPerSample": 16,
+                        "sampleRate": 8000,
+                        "channelCount": 1,
+                        "numberOfFrames": len(chunk),
+                        "type": "data"
+                    }
                 }
-            }
-            
-            await self.client_ws.send(json.dumps(payload))
+                
+                await self.client_ws.send(json.dumps(payload))
+                
+        except Exception as e:
+            # Silently handle closed connection
+            import websockets.exceptions
+            if not isinstance(e, websockets.exceptions.ConnectionClosed):
+                print(f"[{self.ucid}] ⚠️  Error buffering audio: {e}")
     
     async def flush_audio_buffer(self):
         """Flush remaining audio in buffer (call at end of speech)"""
         if not self.client_ws or not self.audio_buffer:
             return
         
-        # Send remaining samples
-        payload = {
-            "event": "media",
-            "type": "media",
-            "ucid": self.ucid,
-            "data": {
-                "samples": self.audio_buffer,
-                "bitsPerSample": 16,
-                "sampleRate": 8000,
-                "channelCount": 1,
-                "numberOfFrames": len(self.audio_buffer),
-                "type": "data"
+        try:
+            # Check if WebSocket is still open before sending
+            if self.client_ws.closed:
+                self.audio_buffer = []
+                return
+            
+            # Send remaining samples
+            payload = {
+                "event": "media",
+                "type": "media",
+                "ucid": self.ucid,
+                "data": {
+                    "samples": self.audio_buffer,
+                    "bitsPerSample": 16,
+                    "sampleRate": 8000,
+                    "channelCount": 1,
+                    "numberOfFrames": len(self.audio_buffer),
+                    "type": "data"
+                }
             }
-        }
-        
-        await self.client_ws.send(json.dumps(payload))
-        self.audio_buffer = []
+            
+            await self.client_ws.send(json.dumps(payload))
+            self.audio_buffer = []
+            
+        except Exception as e:
+            # Silently handle closed connection (normal during hangup)
+            import websockets.exceptions
+            if not isinstance(e, websockets.exceptions.ConnectionClosed):
+                print(f"[{self.ucid}] ⚠️  Error flushing audio buffer: {e}")
 
 
 # Active sessions
