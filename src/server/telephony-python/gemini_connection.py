@@ -66,15 +66,14 @@ class GeminiConnection:
             # Initialize Gemini client
             self.client = genai.Client(api_key=Config.GEMINI_API_KEY)
             
-            # Session configuration with proper system_instruction format
-            # According to the API, system_instruction should be a Content object or dict
-            config = {
-                "response_modalities": ["AUDIO"],
-                "system_instruction": types.Content(
+            # Create proper LiveConnectConfig using types
+            config = types.LiveConnectConfig(
+                response_modalities=["AUDIO"],
+                system_instruction=types.Content(
                     parts=[types.Part(text=self.agent_instructions)]
                 ),
-                "tools": [create_transfer_tool()],
-            }
+                tools=[create_transfer_tool()],
+            )
             
             # Return the connection context manager
             print(f"[{self.ucid}] 🤖 Connecting to Gemini Live API ({Config.GEMINI_MODEL})")
