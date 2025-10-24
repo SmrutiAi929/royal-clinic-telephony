@@ -37,7 +37,7 @@ class AudioProcessor:
         print(f"   Upsampling ratio: {self.resample_ratio_up}x")
         print(f"   Downsampling ratio: {self.resample_ratio_down:.3f}x")
         print(f"   Upsample method: librosa (linear)")
-        print(f"   Downsample method: decimation (every 3rd sample)")
+        print(f"   Downsample method: librosa (kaiser_best - anti-aliasing)")
         print(f"   🔍 Detailed logging enabled for first 5 audio chunks")
     
     def int16_to_float32(self, samples: np.ndarray) -> np.ndarray:
@@ -106,10 +106,10 @@ class AudioProcessor:
     
     def downsample_gemini_to_8k(self, samples_gemini: np.ndarray) -> np.ndarray:
         """
-        Downsample from 24kHz to 8kHz using simple decimation
+        Downsample from 24kHz to 8kHz using librosa with anti-aliasing
         
-        Takes every 3rd sample: 24000 / 3 = 8000 Hz
-        This is the simplest, most direct downsampling method.
+        Simple decimation causes aliasing (high freq artifacts that sound like jitter).
+        librosa.resample applies proper low-pass filter before downsampling.
         
         Args:
             samples_gemini: numpy array of int16 samples at 24kHz
@@ -120,8 +120,20 @@ class AudioProcessor:
         if len(samples_gemini) == 0:
             return np.array([], dtype=np.int16)
         
-        # Simple decimation: take every 3rd sample
-        samples_8k = samples_gemini[::3]
+        # Convert to float32 for librosa
+        samples_float = self.int16_to_float32(samples_gemini)
+        
+        # Resample with kaiser_best (highest quality, best anti-aliasing)
+        # This filters out frequencies above 4kHz before decimating
+        samples_8k_float = librosa.resample(
+            samples_float,
+            orig_sr=self.gemini_out_sr,
+            target_sr=self.telephony_sr,
+            res_type='kaiser_best'  # Best quality, proper anti-aliasing
+        )
+        
+        # Convert back to int16
+        samples_8k = self.float32_to_int16(samples_8k_float)
         
         return samples_8k
     
