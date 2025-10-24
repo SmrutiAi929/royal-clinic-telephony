@@ -136,6 +136,35 @@ class GeminiConnection:
                 import traceback
                 traceback.print_exc()
     
+    async def send_audio_with_turn_end(self, audio_base64: str):
+        """
+        Send audio with end_of_turn=True to signal user is done speaking
+        
+        This tells Gemini the user has finished their turn and it should respond.
+        """
+        if not self.session or not self.connected:
+            return
+        
+        try:
+            # Decode base64 to bytes (may be empty)
+            audio_bytes = base64.b64decode(audio_base64) if audio_base64 else b''
+            
+            # Create Blob (even if empty, to maintain proper format)
+            if len(audio_bytes) > 0:
+                audio_blob = types.Blob(
+                    mime_type="audio/pcm;rate=16000",
+                    data=audio_bytes
+                )
+                await self.session.send(input=audio_blob, end_of_turn=True)
+            else:
+                # Just send end_of_turn signal without audio
+                await self.session.send(input=None, end_of_turn=True)
+            
+            print(f"[{self.ucid}] ✅ Sent end_of_turn signal to Gemini")
+            
+        except Exception as e:
+            print(f"[{self.ucid}] ⚠️  Error sending end_of_turn: {e}")
+    
     async def receive_messages(self):
         """
         Generator that yields messages from Gemini
