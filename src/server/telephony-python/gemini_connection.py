@@ -104,9 +104,15 @@ class GeminiConnection:
             # Decode base64 to bytes
             audio_bytes = base64.b64decode(audio_base64)
             
-            # Send audio using keyword argument for v1.46.0 API
-            # The 'input' parameter accepts text or bytes for realtime streaming
-            await self.session.send(input=audio_bytes, end_of_turn=False)
+            # Create Blob with proper MIME type for PCM16 at 16kHz
+            # According to Live API docs: audio field expects Blob with mime_type
+            audio_blob = types.Blob(
+                mime_type="audio/pcm;rate=16000",
+                data=audio_bytes
+            )
+            
+            # Send audio as realtime input
+            await self.session.send(input=audio_blob, end_of_turn=False)
             
         except Exception as e:
             print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
