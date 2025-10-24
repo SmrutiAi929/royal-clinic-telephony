@@ -36,7 +36,8 @@ class AudioProcessor:
         print(f"   Gemini Output: {gemini_out_sr}Hz")
         print(f"   Upsampling ratio: {self.resample_ratio_up}x")
         print(f"   Downsampling ratio: {self.resample_ratio_down:.3f}x")
-        print(f"   Method: librosa (linear - smoothest)")
+        print(f"   Upsample method: librosa (linear)")
+        print(f"   Downsample method: simple decimation (every 3rd sample)")
         print(f"   Anti-distortion: 90% gain + rounding")
     
     def int16_to_float32(self, samples: np.ndarray) -> np.ndarray:
@@ -105,10 +106,12 @@ class AudioProcessor:
     
     def downsample_gemini_to_8k(self, samples_gemini: np.ndarray) -> np.ndarray:
         """
-        Downsample from Gemini output rate (24kHz) to 8kHz using librosa
+        Downsample from Gemini output rate (24kHz) to 8kHz using simple decimation
         
         This is the OUTPUT audio processing for Gemini:
-        Gemini (24kHz) → Telephony (8kHz)
+        Gemini (24kHz) → Telephony (8kHz) = 3:1 ratio
+        
+        Using simple decimation (take every 3rd sample) to test if librosa is causing issues.
         
         Args:
             samples_gemini: numpy array of int16 samples at Gemini output rate (24kHz)
@@ -119,20 +122,9 @@ class AudioProcessor:
         if len(samples_gemini) == 0:
             return np.array([], dtype=np.int16)
         
-        # Convert to float32
-        samples_float = self.int16_to_float32(samples_gemini)
-        
-        # Resample using librosa with linear interpolation (smoothest, no ringing artifacts)
-        # This provides the cleanest sound for voice
-        samples_8k_float = librosa.resample(
-            samples_float,
-            orig_sr=self.gemini_out_sr,
-            target_sr=self.telephony_sr,
-            res_type='linear'
-        )
-        
-        # Convert back to int16
-        samples_8k = self.float32_to_int16(samples_8k_float)
+        # Simple decimation: take every 3rd sample (24kHz / 3 = 8kHz)
+        # This is fast and preserves timing perfectly
+        samples_8k = samples_gemini[::3]
         
         return samples_8k
     
