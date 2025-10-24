@@ -52,12 +52,6 @@ class Session:
         self.audio_buffer = []  # Buffer to accumulate small audio chunks
         self.target_chunk_size = 800  # Target ~100ms at 8kHz (800 samples = 100ms)
         
-        # Simple VAD for turn detection
-        self.is_user_speaking = False
-        self.silence_frames = 0
-        self.silence_threshold = 10  # ~200ms of silence (20ms frames)
-        self.energy_threshold = 500  # RMS energy threshold for speech detection
-        
         print(f"[{ucid}] 📞 New session created")
     
     def add_transcript(self, text: str, role: str = "user"):
@@ -132,22 +126,6 @@ class Session:
         
         await self.client_ws.send(json.dumps(payload))
         self.audio_buffer = []
-    
-    def detect_speech(self, samples: list) -> bool:
-        """
-        Simple energy-based VAD
-        
-        Returns True if speech detected, False if silence
-        """
-        if not samples:
-            return False
-        
-        # Calculate RMS energy
-        import numpy as np
-        samples_array = np.array(samples, dtype=np.int16)
-        rms = np.sqrt(np.mean(samples_array.astype(np.float32) ** 2))
-        
-        return rms > self.energy_threshold
 
 
 # Active sessions
@@ -640,38 +618,10 @@ async def handle_client(websocket):
                 elif event == "media" and msg.get("data"):
                     samples = msg["data"].get("samples", [])
                     if samples and session.gemini_connection and session.gemini_connection.is_connected():
-                        # Simple VAD: detect if user is speaking
-                        has_speech = session.detect_speech(samples)
-                        
-                        if has_speech:
-                            # Speech detected - reset silence counter
-                            session.silence_frames = 0
-                            
-                            if not session.is_user_speaking:
-                                # User started speaking
-                                session.is_user_speaking = True
-                                print(f"[{ucid}] 🎤 User started speaking")
-                            
-                            # Process and send audio
-                            samples_array = audio_processor.samples_to_array(samples)
-                            audio_b64 = audio_processor.process_input_audio(samples_array)
-                            await session.gemini_connection.send_audio(audio_b64)
-                        
-                        elif session.is_user_speaking:
-                            # Silence detected while user was speaking
-                            session.silence_frames += 1
-                            
-                            if session.silence_frames >= session.silence_threshold:
-                                # User stopped speaking - send end of turn
-                                session.is_user_speaking = False
-                                session.silence_frames = 0
-                                print(f"[{ucid}] 🛑 User stopped speaking - ending turn")
-                                
-                                # Send empty audio with end_of_turn=True
-                                # (Gemini needs this to know user is done)
-                                import base64
-                                empty_audio = base64.b64encode(b'').decode('utf-8')
-                                await session.gemini_connection.send_audio_with_turn_end(empty_audio)
+                        # Send continuous audio - Gemini's built-in VAD handles turn detection
+                        samples_array = audio_processor.samples_to_array(samples)
+                        audio_b64 = audio_processor.process_input_audio(samples_array)
+                        await session.gemini_connection.send_audio(audio_b64)
                 
             except json.JSONDecodeError:
                 print(f"[{ucid}] ⚠️  Invalid JSON from client")

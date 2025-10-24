@@ -67,14 +67,25 @@ class GeminiConnection:
             # Initialize Gemini client
             self.client = genai.Client(api_key=Config.GEMINI_API_KEY)
             
-            # Create proper LiveConnectConfig
-            # system_instruction must be a Content object with parts
+            # Create proper LiveConnectConfig with built-in VAD
+            # Based on working TypeScript implementation
             config = types.LiveConnectConfig(
                 response_modalities=["AUDIO"],
                 system_instruction=types.Content(
                     parts=[types.Part(text=self.agent_instructions)]
                 ),
                 tools=[create_transfer_tool()],
+                # Enable Gemini's built-in VAD (automatic turn detection)
+                realtime_input_config=types.RealtimeInputConfig(
+                    automatic_activity_detection=types.AutomaticActivityDetection(
+                        disabled=False,  # Enable VAD
+                        end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
+                        silence_duration_ms=200,  # 200ms silence = end of turn
+                    )
+                ),
+                # Enable transcription for debugging
+                output_audio_transcription=types.OutputAudioTranscription(),
+                input_audio_transcription=types.InputAudioTranscription(),
             )
             
             # Return the connection context manager
@@ -135,35 +146,6 @@ class GeminiConnection:
                 print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
                 import traceback
                 traceback.print_exc()
-    
-    async def send_audio_with_turn_end(self, audio_base64: str):
-        """
-        Send audio with end_of_turn=True to signal user is done speaking
-        
-        This tells Gemini the user has finished their turn and it should respond.
-        """
-        if not self.session or not self.connected:
-            return
-        
-        try:
-            # Decode base64 to bytes (may be empty)
-            audio_bytes = base64.b64decode(audio_base64) if audio_base64 else b''
-            
-            # Create Blob (even if empty, to maintain proper format)
-            if len(audio_bytes) > 0:
-                audio_blob = types.Blob(
-                    mime_type="audio/pcm;rate=16000",
-                    data=audio_bytes
-                )
-                await self.session.send(input=audio_blob, end_of_turn=True)
-            else:
-                # Just send end_of_turn signal without audio
-                await self.session.send(input=None, end_of_turn=True)
-            
-            print(f"[{self.ucid}] ✅ Sent end_of_turn signal to Gemini")
-            
-        except Exception as e:
-            print(f"[{self.ucid}] ⚠️  Error sending end_of_turn: {e}")
     
     async def receive_messages(self):
         """
@@ -257,6 +239,26 @@ class GeminiConnection:
                                         "name": func_call.name,
                                         "arguments": json.dumps(dict(func_call.args)) if func_call.args else "{}"
                                     }
+                    
+                    # Handle input transcription (user speech transcribed by Gemini)
+                    if hasattr(server_content, 'input_transcription') and server_content.input_transcription:
+                        transcription = server_content.input_transcription
+                        if hasattr(transcription, 'text') and transcription.text:
+                            yield {
+                                "type": "transcript",
+                                "role": "user",
+                                "text": transcription.text
+                            }
+                    
+                    # Handle output transcription (assistant speech transcribed by Gemini)
+                    if hasattr(server_content, 'output_transcription') and server_content.output_transcription:
+                        transcription = server_content.output_transcription
+                        if hasattr(transcription, 'text') and transcription.text:
+                            yield {
+                                "type": "transcript",
+                                "role": "assistant",
+                                "text": transcription.text
+                            }
                     
                     # Handle turn complete
                     if hasattr(server_content, 'turn_complete') and server_content.turn_complete:
