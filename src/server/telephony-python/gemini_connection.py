@@ -104,9 +104,9 @@ class GeminiConnection:
             # Decode base64 to bytes
             audio_bytes = base64.b64decode(audio_base64)
             
-            # Send as raw bytes with end_of_turn=False for continuous streaming
-            # The SDK handles the proper message format internally
-            await self.session.send(audio_bytes, end_of_turn=False)
+            # Send audio using keyword argument for v1.46.0 API
+            # The 'input' parameter accepts text or bytes for realtime streaming
+            await self.session.send(input=audio_bytes, end_of_turn=False)
             
         except Exception as e:
             print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
