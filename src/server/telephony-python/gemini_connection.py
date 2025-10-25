@@ -159,8 +159,68 @@ class GeminiConnection:
                         print(f"[{self.ucid}] 📥 Response #{message_count}")
                         print(f"[{self.ucid}]   Has data: {hasattr(response, 'data') and response.data is not None}")
                         print(f"[{self.ucid}]   Has text: {hasattr(response, 'text') and response.text is not None}")
+                        # Show all attributes to debug
+                        attrs = [attr for attr in dir(response) if not attr.startswith('_')]
+                        print(f"[{self.ucid}]   All attrs: {attrs}")
                     
-                    # Handle audio data - PRIMARY use case
+                    # Handle text FIRST (transcription or thinking) - extract text from response
+                    # Text can come from multiple places in the response
+                    text_content = None
+                    
+                    # Method 1: Direct text attribute
+                    if hasattr(response, 'text') and response.text:
+                        text_content = response.text
+                    
+                    # Method 2: Server content with model turn parts
+                    elif hasattr(response, 'server_content') and response.server_content:
+                        server_content = response.server_content
+                        if hasattr(server_content, 'model_turn') and server_content.model_turn:
+                            model_turn = server_content.model_turn
+                            if hasattr(model_turn, 'parts') and model_turn.parts:
+                                # Collect text from all parts
+                                text_parts = []
+                                for part in model_turn.parts:
+                                    if hasattr(part, 'text') and part.text:
+                                        text_parts.append(part.text)
+                                if text_parts:
+                                    text_content = ' '.join(text_parts)
+                    
+                    # Yield text if found
+                    if text_content:
+                        print(f"[{self.ucid}] 📝 Assistant: {text_content}")
+                        yield {
+                            "type": "transcript",
+                            "role": "assistant",
+                            "text": text_content
+                        }
+                    
+                    # Handle input/output transcription (what user/assistant said)
+                    if hasattr(response, 'server_content') and response.server_content:
+                        server_content = response.server_content
+                        
+                        # User speech transcription
+                        if hasattr(server_content, 'input_transcription') and server_content.input_transcription:
+                            trans = server_content.input_transcription
+                            if hasattr(trans, 'text') and trans.text:
+                                print(f"[{self.ucid}] 🎤 User said: {trans.text}")
+                                yield {
+                                    "type": "transcript",
+                                    "role": "user",
+                                    "text": trans.text
+                                }
+                        
+                        # Assistant speech transcription
+                        if hasattr(server_content, 'output_transcription') and server_content.output_transcription:
+                            trans = server_content.output_transcription
+                            if hasattr(trans, 'text') and trans.text:
+                                print(f"[{self.ucid}] 📝 Assistant said: {trans.text}")
+                                yield {
+                                    "type": "transcript",
+                                    "role": "assistant",
+                                    "text": trans.text
+                                }
+                    
+                    # Handle audio data
                     if hasattr(response, 'data') and response.data:
                         if message_count <= 5:
                             print(f"[{self.ucid}] 🎵 Audio: {len(response.data)} bytes")
@@ -169,15 +229,6 @@ class GeminiConnection:
                         yield {
                             "type": "audio_delta",
                             "audio_base64": audio_b64
-                        }
-                    
-                    # Handle text (transcription or thinking)
-                    if hasattr(response, 'text') and response.text:
-                        print(f"[{self.ucid}] 📝 Text: {response.text}")
-                        yield {
-                            "type": "transcript",
-                            "role": "assistant",
-                            "text": response.text
                         }
                     
                     # Handle tool calls (function calls)
