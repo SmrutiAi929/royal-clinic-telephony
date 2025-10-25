@@ -80,10 +80,6 @@ class Session:
             return
         
         try:
-            # Check if WebSocket is still open
-            if self.client_ws.closed:
-                return
-            
             # Add to buffer
             self.audio_buffer.extend(samples)
             
@@ -122,11 +118,6 @@ class Session:
             return
         
         try:
-            # Check if WebSocket is still open before sending
-            if self.client_ws.closed:
-                self.audio_buffer = []
-                return
-            
             # Send remaining samples
             payload = {
                 "event": "media",
