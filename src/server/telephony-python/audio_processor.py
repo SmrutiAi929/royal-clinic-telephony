@@ -199,25 +199,8 @@ class AudioProcessor:
         # Convert to numpy array (Gemini output rate - 24kHz int16)
         samples_gemini = np.frombuffer(audio_bytes, dtype=np.int16)
         
-        # Debug logging for first few chunks
-        if not hasattr(self, '_audio_chunk_count'):
-            self._audio_chunk_count = 0
-        self._audio_chunk_count += 1
-        
-        if self._audio_chunk_count <= 5:
-            duration_ms_in = (len(samples_gemini) / self.gemini_out_sr) * 1000
-            print(f"🔊 Audio chunk #{self._audio_chunk_count} BEFORE processing:")
-            print(f"   Received: {len(samples_gemini)} samples @ {self.gemini_out_sr}Hz = {duration_ms_in:.1f}ms of audio")
-        
         # Downsample to 8kHz with highest quality
         samples_8k = self.downsample_gemini_to_8k(samples_gemini)
-        
-        if self._audio_chunk_count <= 5:
-            duration_ms_out = (len(samples_8k) / self.telephony_sr) * 1000
-            ratio = len(samples_gemini) / len(samples_8k) if len(samples_8k) > 0 else 0
-            print(f"   Sending: {len(samples_8k)} samples @ {self.telephony_sr}Hz = {duration_ms_out:.1f}ms of audio")
-            print(f"   Downsample ratio: {ratio:.2f}:1 (expected 3.0:1)")
-            print(f"   Duration match: {duration_ms_in:.1f}ms → {duration_ms_out:.1f}ms (should be equal!)")
         
         # Note: Fade disabled - buffering provides smooth playback without artifacts
         # Large buffers (200ms) eliminate clicks naturally
