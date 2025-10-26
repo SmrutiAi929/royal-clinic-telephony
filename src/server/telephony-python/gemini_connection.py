@@ -69,13 +69,14 @@ class GeminiConnection:
             
             # Create config dict - matching official Google cookbook example
             # Simple dict format, not complex types
-            # Note: Gemini Live API automatically provides transcriptions
-            # in server_content.input_transcription and output_transcription
-            # Also in response.text for what the model is thinking/saying
+            # Enable transcriptions for both input (user speech) and output (assistant speech)
             config = {
                 "system_instruction": self.agent_instructions,
                 "response_modalities": ["AUDIO"],
                 "tools": [create_transfer_tool()],
+                # Enable transcription alongside audio (camelCase as per API spec)
+                "outputTranscription": {},  # Transcribe assistant's spoken audio
+                "inputTranscription": {},   # Transcribe user's spoken audio
             }
             
             # Return the connection context manager
