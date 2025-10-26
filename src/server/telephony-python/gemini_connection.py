@@ -19,18 +19,7 @@ def create_transfer_tool():
         function_declarations=[
             types.FunctionDeclaration(
                 name="transfer_call",
-                description="""Transfer the call to a Mahindra dealer. 
-                
-                Use this function ONLY in these 2 scenarios:
-                1. AFTER collecting ALL 3 data points: Full Name + Car Model + Email ID (reason: data_collected)
-                2. If customer EXPLICITLY asks to speak with dealer/human (reason: customer_request)
-                
-                DO NOT use this if:
-                - You have only 1 or 2 data points (keep collecting!)
-                - Customer just said a car model like 'Scorpio' or 'XUV700' (this is data, not a transfer request!)
-                - Customer said an English word in Hindi conversation (this is just data, not transfer!)
-                
-                Only call this function when you have ALL 3 data points OR customer explicitly requests transfer.""",
+                description="Transfer call to Mahindra dealer. Use ONLY when: (1) Have ALL 3 items (Name+Car+Email) with reason 'data_collected' OR (2) Customer explicitly asks for dealer with reason 'customer_request'. DO NOT use if missing any data point or if customer just said car model name.",
                 parameters=types.Schema(
                     type="OBJECT",
                     properties={
