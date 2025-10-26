@@ -21,9 +21,17 @@ from typing import Dict, Optional, List
 import requests
 from pathlib import Path
 
-# Suppress warnings from google-genai library
+# Suppress warnings from google-genai library  
 warnings.filterwarnings("ignore", message=".*non-text parts in the response.*")
 warnings.filterwarnings("ignore", message=".*non-data parts in the response.*")
+warnings.filterwarnings("ignore", category=Warning)  # Catch all warnings
+
+# Also suppress stderr output from google-genai library
+import sys
+import logging
+# Configure logging to suppress google-genai verbose output
+logging.getLogger('google').setLevel(logging.ERROR)
+logging.getLogger('google.genai').setLevel(logging.ERROR)
 
 from config import Config
 from audio_processor import get_audio_processor
@@ -335,12 +343,26 @@ After the customer responds to your English greeting, detect their language and 
 - If customer speaks **Malayalam**: Switch to Malayalam for all remaining conversation
 - If customer continues in **English**: Stay in English
 
+## 🚨 CRITICAL: Language Persistence Rule
+**MAINTAIN THE CUSTOMER'S CHOSEN LANGUAGE THROUGHOUT THE CONVERSATION**
+
+- If customer starts in **Hindi**, continue in Hindi even if they:
+  - Say English data points like "Scorpio" or "XUV700" (car models)
+  - Provide email addresses with English words
+  - Mix English technical terms with Hindi sentences
+  
+- **ONLY switch to English** if the customer speaks COMPLETE SENTENCES in English (not just data points)
+- Example: If customer says "मेरा नाम राज है और मैं Scorpio चाहता हूं" → STAY IN HINDI for your response
+- Example: If customer says "My email is raj@gmail.com" (complete sentence) → Switch to English
+
+**Think of it this way**: If customer chose Hindi for the conversation, they want service in Hindi. Don't switch just because they mentioned an English car model or email.
+
 ## Language-Specific Responses (After switching):
 - **Hindi**: Continue in Hindi - "जी बिल्कुल, मैं आपकी मदद करूंगी। कृपया अपना नाम बताएं?"
 - **Marathi**: Continue in Marathi - "नक्कीच, मी तुमची मदत करेन। कृपया तुमचे नाव सांगा?"
 - **Telugu**: Continue in Telugu - "తప్పకుండా, నేను మీకు సహాయం చేస్తాను। దయచేసి మీ పేరు చెప్పండి?"
 - **Tamil**: Continue in Tamil - "நிச்சயமாக, நான் உங்களுக்கு உதவுகிறேன். தயவுசெய்து உங்கள் பெயரை சொல்லுங்கள்?"
-- **Malayalam**: Continue in Malayalam - "തീർച്ചയായും, ഞാൻ നിങ്ങളെ സഹായിക്കും। ദയവായി നിങ്ങളുടെ പേര് പറയൂ?"
+- **Malayalam**: Continue in Malayalam - "തീർച്ചയായും, ഞാൻ നിങ്ങളെ സഹായിക്കും. ദയവായി നിങ്ങളുടെ പേര് പറയൂ?"
 - **English**: Continue in English - "Sure, I'll be happy to help. May I know your name please?"
 """
 
@@ -440,6 +462,22 @@ def save_transcript(session: Session):
     user_messages = [entry for entry in session.rich_transcript if entry.get("role") == "user"]
     assistant_messages = [entry for entry in session.rich_transcript if entry.get("role") == "assistant"]
     
+    # Detect conversation language from user messages
+    conversation_language = "english"  # default
+    if user_messages:
+        # Check first user message for language detection
+        first_user_text = user_messages[0].get("content", "")
+        # Simple detection: if contains Hindi/Indic characters
+        if any(ord(char) >= 0x0900 and ord(char) <= 0x097F for char in first_user_text):  # Devanagari (Hindi)
+            conversation_language = "hindi"
+        elif any(ord(char) >= 0x0C00 and ord(char) <= 0x0C7F for char in first_user_text):  # Telugu
+            conversation_language = "telugu"
+        elif any(ord(char) >= 0x0B80 and ord(char) <= 0x0BFF for char in first_user_text):  # Tamil
+            conversation_language = "tamil"
+        elif any(ord(char) >= 0x0D00 and ord(char) <= 0x0D7F for char in first_user_text):  # Malayalam
+            conversation_language = "malayalam"
+        # Marathi uses same Devanagari as Hindi, would need more sophisticated detection
+    
     # Create transcript data matching TypeScript format EXACTLY
     transcript_data = {
         "call_id": ucid,  # TypeScript uses call_id, not ucid
@@ -447,6 +485,7 @@ def save_transcript(session: Session):
         "call_start_time": call_start_time,
         "call_end_time": call_end_time,
         "call_duration": call_duration,
+        "conversation_language": conversation_language,  # Detected language
         
         # Full conversation with timestamps (matches TypeScript fullTranscript)
         "conversation": [
@@ -491,8 +530,8 @@ def save_transcript(session: Session):
     transcript_path = Path(Config.TRANSCRIPTS_DIR) / transcript_filename
     
     try:
-        with open(transcript_path, 'w') as f:
-            json.dump(transcript_data, f, indent=2)
+        with open(transcript_path, 'w', encoding='utf-8') as f:
+            json.dump(transcript_data, f, indent=2, ensure_ascii=False)
         
         print(f"[{ucid}] 📄 Transcript saved: {transcript_filename}")
         
@@ -509,8 +548,8 @@ def save_transcript(session: Session):
         queue_filename = f"call_{ucid}_{timestamp}_queue.json"
         queue_path = Path(Config.PROCESSING_DIR) / queue_filename
         
-        with open(queue_path, 'w') as f:
-            json.dump(queue_data, f, indent=2)
+        with open(queue_path, 'w', encoding='utf-8') as f:
+            json.dump(queue_data, f, indent=2, ensure_ascii=False)
         
         print(f"[{ucid}] 📋 Processing queue entry created: {queue_filename}")
         
