@@ -15,10 +15,15 @@ import base64
 import time
 import uuid
 import os
+import warnings
 from datetime import datetime
 from typing import Dict, Optional, List
 import requests
 from pathlib import Path
+
+# Suppress warnings from google-genai library
+warnings.filterwarnings("ignore", message=".*non-text parts in the response.*")
+warnings.filterwarnings("ignore", message=".*non-data parts in the response.*")
 
 from config import Config
 from audio_processor import get_audio_processor
@@ -53,10 +58,16 @@ class Session:
         self.target_chunk_size = 1600  # Target ~200ms at 8kHz (1600 samples = 200ms)
         # Larger buffer = less jitter, more stable playback
         
+        # Transcript buffering - accumulate words into complete sentences
+        self.transcript_buffer_user = ""
+        self.transcript_buffer_assistant = ""
+        self.last_transcript_time_user = time.time()
+        self.last_transcript_time_assistant = time.time()
+        
         print(f"[{ucid}] 📞 New session created")
     
     def add_transcript(self, text: str, role: str = "user"):
-        """Add transcript entry"""
+        """Add transcript entry (for complete sentences only)"""
         self.transcripts.append(text)
         self.rich_transcript.append({
             "timestamp": datetime.utcnow().isoformat(),
@@ -64,6 +75,58 @@ class Session:
             "role": role,
             "content": text
         })
+    
+    def buffer_transcript(self, text: str, role: str = "user"):
+        """
+        Buffer transcript text and save complete sentences
+        
+        Gemini streams word-by-word transcriptions. This accumulates them
+        and only saves complete sentences (ending with . ! ?)
+        """
+        if role == "user":
+            # Add to user buffer
+            if self.transcript_buffer_user:
+                self.transcript_buffer_user += " " + text
+            else:
+                self.transcript_buffer_user = text
+            self.last_transcript_time_user = time.time()
+            
+            # Check if sentence is complete (ends with punctuation)
+            if text.rstrip().endswith(('.', '!', '?')):
+                complete_sentence = self.transcript_buffer_user.strip()
+                if complete_sentence:
+                    print(f"[{self.ucid}] 💬 User sentence: {complete_sentence}")
+                    self.add_transcript(complete_sentence, "user")
+                self.transcript_buffer_user = ""
+        else:
+            # Add to assistant buffer
+            if self.transcript_buffer_assistant:
+                self.transcript_buffer_assistant += " " + text
+            else:
+                self.transcript_buffer_assistant = text
+            self.last_transcript_time_assistant = time.time()
+            
+            # Check if sentence is complete (ends with punctuation)
+            if text.rstrip().endswith(('.', '!', '?')):
+                complete_sentence = self.transcript_buffer_assistant.strip()
+                if complete_sentence:
+                    print(f"[{self.ucid}] 💬 Assistant sentence: {complete_sentence}")
+                    self.add_transcript(complete_sentence, "assistant")
+                self.transcript_buffer_assistant = ""
+    
+    def flush_transcript_buffers(self):
+        """Flush any remaining buffered transcripts (e.g., at call end)"""
+        if self.transcript_buffer_user.strip():
+            complete_sentence = self.transcript_buffer_user.strip()
+            print(f"[{self.ucid}] 💬 User sentence (flushed): {complete_sentence}")
+            self.add_transcript(complete_sentence, "user")
+            self.transcript_buffer_user = ""
+        
+        if self.transcript_buffer_assistant.strip():
+            complete_sentence = self.transcript_buffer_assistant.strip()
+            print(f"[{self.ucid}] 💬 Assistant sentence (flushed): {complete_sentence}")
+            self.add_transcript(complete_sentence, "assistant")
+            self.transcript_buffer_assistant = ""
     
     def get_duration(self) -> int:
         """Get call duration in milliseconds"""
@@ -538,21 +601,8 @@ async def handle_gemini_connection(session: Session):
                         text = event.get("text", "")
                         
                         if text:
-                            if role == "assistant":
-                                print(f"[{ucid}] 🔊 Assistant: {text}")
-                                # Deduplicate
-                                recent_transcripts = session.rich_transcript[-3:] if len(session.rich_transcript) >= 3 else session.rich_transcript
-                                is_duplicate = any(
-                                    entry.get("role") == "assistant" and 
-                                    entry.get("content") == text and
-                                    (time.time() - entry.get("timestamp_unix", 0)) < 5
-                                    for entry in recent_transcripts
-                                )
-                                if not is_duplicate:
-                                    session.add_transcript(text, "assistant")
-                            else:
-                                print(f"[{ucid}] 📝 User said: {text}")
-                                session.add_transcript(text, "user")
+                            # Buffer transcripts - accumulate words into complete sentences
+                            session.buffer_transcript(text, role)
                     
                     # Handle audio delta
                     elif event_type == "audio_delta":
@@ -564,10 +614,12 @@ async def handle_gemini_connection(session: Session):
                             # Buffer and send in consistent chunks (eliminates jitter from tiny chunks)
                             await session.buffer_and_send_audio(samples_8k)
                     
-                    # Handle turn complete or interrupted (flush buffer)
+                    # Handle turn complete or interrupted (flush buffers)
                     elif event_type in ["turn_complete", "interrupted"]:
                         # Flush any remaining buffered audio
                         await session.flush_audio_buffer()
+                        # Flush any remaining buffered transcripts (incomplete sentences)
+                        session.flush_transcript_buffers()
                         if event_type == "interrupted":
                             print(f"[{ucid}] 🔄 Model generation interrupted")
                     
@@ -671,6 +723,9 @@ async def handle_client(websocket):
         # Cancel Gemini task if still running
         if 'gemini_task' in locals() and not gemini_task.done():
             gemini_task.cancel()
+        
+        # Flush any remaining buffered transcripts before saving
+        session.flush_transcript_buffers()
         
         # 🔄 NEW: Save complete transcript for async processing
         if not session.transcript_saved:
