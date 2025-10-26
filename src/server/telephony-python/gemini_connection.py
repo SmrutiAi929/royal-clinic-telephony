@@ -157,14 +157,39 @@ class GeminiConnection:
                 async for response in turn:
                     message_count += 1
                     
-                    # ONLY extract actual speech transcriptions (what was spoken as audio)
-                    # NOT internal reasoning/thinking (response.text)
-                    # This matches the original python-librosa behavior
+                    # DEBUG: Show actual response structure for first few messages
+                    if message_count <= 5:
+                        print(f"[{self.ucid}] 🔍 Response #{message_count} structure:")
+                        attrs = [attr for attr in dir(response) if not attr.startswith('_')]
+                        print(f"[{self.ucid}]    Available attributes: {attrs}")
+                        
+                        # Check specific fields
+                        has_data = hasattr(response, 'data') and response.data
+                        has_text = hasattr(response, 'text') and response.text
+                        has_thought = hasattr(response, 'thought') and response.thought
+                        has_server_content = hasattr(response, 'server_content') and response.server_content
+                        
+                        print(f"[{self.ucid}]    data: {has_data}")
+                        print(f"[{self.ucid}]    text: {has_text}")
+                        print(f"[{self.ucid}]    thought: {has_thought}")
+                        print(f"[{self.ucid}]    server_content: {has_server_content}")
+                        
+                        if has_text:
+                            print(f"[{self.ucid}]    text content (first 100 chars): {str(response.text)[:100]}")
+                        if has_thought:
+                            print(f"[{self.ucid}]    thought content (first 100 chars): {str(response.thought)[:100]}")
+                        
+                        if has_server_content:
+                            sc_attrs = [attr for attr in dir(response.server_content) if not attr.startswith('_')]
+                            print(f"[{self.ucid}]    server_content attributes: {sc_attrs}")
                     
+                    # Try multiple methods to extract transcription
+                    
+                    # Method 1: Check server_content for transcriptions
                     if hasattr(response, 'server_content') and response.server_content:
                         server_content = response.server_content
                         
-                        # User speech transcription (what user said)
+                        # User speech transcription
                         if hasattr(server_content, 'input_transcription') and server_content.input_transcription:
                             trans = server_content.input_transcription
                             if hasattr(trans, 'text') and trans.text:
@@ -175,7 +200,7 @@ class GeminiConnection:
                                     "text": trans.text
                                 }
                         
-                        # Assistant speech transcription (what assistant said as audio)
+                        # Assistant speech transcription
                         if hasattr(server_content, 'output_transcription') and server_content.output_transcription:
                             trans = server_content.output_transcription
                             if hasattr(trans, 'text') and trans.text:
@@ -185,6 +210,17 @@ class GeminiConnection:
                                     "role": "assistant",
                                     "text": trans.text
                                 }
+                    
+                    # Method 2: Use response.text (if no audio data, this might be assistant's spoken text)
+                    # Only use this if there IS audio data accompanying it (means it was spoken)
+                    if hasattr(response, 'text') and response.text and hasattr(response, 'data') and response.data:
+                        # This text accompanies audio, so it's a transcription of what's being spoken
+                        print(f"[{self.ucid}] 🤖 Assistant: {response.text}")
+                        yield {
+                            "type": "transcript",
+                            "role": "assistant",
+                            "text": response.text
+                        }
                     
                     # Handle audio data (silent - no logging unless first message)
                     if hasattr(response, 'data') and response.data:
