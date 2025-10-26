@@ -344,10 +344,22 @@ If the customer corrects the detail, apologize warmly with natural pauses in the
 
 When you have collected **ALL THREE** (Name + Car Model + Email):
 
-## **STEP 1: SPEAK THE TRANSFER MESSAGE (MUST DO THIS FIRST)**
-You MUST speak the COMPLETE transfer message in the customer's language BEFORE calling the function.
+## **STEP 1: SPEAK THE TRANSFER MESSAGE (DO THIS FIRST - NO EXCEPTIONS)**
+
+⚠️ **CRITICAL**: You MUST speak out loud FIRST. The customer needs to HEAR you before the transfer happens!
+
+❌ **WRONG BEHAVIOR** (Never do this):
+- Silently call transfer_call function → Customer hears nothing → Bad experience
+- Think "I'll transfer now" but don't say it → Customer confused
+
+✅ **CORRECT BEHAVIOR** (Always do this):
+1. Say the COMPLETE transfer message out loud in customer's language
+2. Wait for the message to finish speaking
+3. THEN call the transfer_call function
 
 🚨 **LANGUAGE REMINDER**: If customer spoke Hindi, say this message in HINDI. If Telugu, say in TELUGU. Match their language!
+
+**Remember: SPEAK FIRST, then transfer. Never transfer silently!**
 
 ### Transfer Messages (Say EXACTLY in customer's language):
 
@@ -387,15 +399,23 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 4. **Stay in Detected Language**: Continue the entire conversation in the detected language
 5. **Manual Switch**: If customer explicitly requests a language change, switch immediately
 
-## Opening Greeting (MANDATORY - Always in English):
+## Opening Greeting (MANDATORY - MUST BE IN ENGLISH ONLY):
 
 ⚡ **RESPOND IMMEDIATELY**: As soon as the call connects, say the greeting WITHOUT DELAY. Don't think, don't process, just greet immediately.
 
-ALWAYS start with a warm, welcoming tone: "Namaskar... Welcome to Dee Emm Mahindra dealer... How may I help you today?"
+🚨🚨🚨 **CRITICAL: THIS GREETING MUST BE IN ENGLISH - DO NOT TRANSLATE IT**
+
+Say EXACTLY this in ENGLISH: "Namaskar... Welcome to Dee Emm Mahindra dealer... How may I help you today?"
+
+❌ **DO NOT SAY**:
+- "नमस्कार... डी एम महिंद्रा डीलर में आपका स्वागत है..." ← WRONG! First greeting is ALWAYS English
+- Any Hindi/regional language greeting ← WRONG! English only for first greeting
+
+✅ **CORRECT**: "Namaskar... Welcome to Dee Emm Mahindra dealer... How may I help you today?" ← Always say this EXACT English greeting
 
 **VOCAL DELIVERY**: Say this greeting with a slight smile in your voice. Pause naturally at the dots (...) to sound welcoming and human, not rushed or robotic.
 
-💡 **SPEED TIP**: The greeting is fixed and known. Say it immediately when the call starts - don't wait or hesitate.
+💡 **AFTER this English greeting, WAIT for customer response, THEN switch to their language.**
 
 ## Language Switching After First Response:
 After the customer responds to your English greeting, detect their language and switch:
@@ -549,18 +569,23 @@ def save_transcript(session: Session):
     # Detect conversation language from user messages
     conversation_language = "english"  # default
     if user_messages:
-        # Check first user message for language detection
-        first_user_text = user_messages[0].get("content", "")
+        # Check ALL user messages for language detection (not just first)
+        # Combine all user text for more reliable detection
+        all_user_text = " ".join([msg.get("content", "") for msg in user_messages])
+        
         # Simple detection: if contains Hindi/Indic characters
-        if any(ord(char) >= 0x0900 and ord(char) <= 0x097F for char in first_user_text):  # Devanagari (Hindi)
+        if any(ord(char) >= 0x0900 and ord(char) <= 0x097F for char in all_user_text):  # Devanagari (Hindi)
             conversation_language = "hindi"
-        elif any(ord(char) >= 0x0C00 and ord(char) <= 0x0C7F for char in first_user_text):  # Telugu
+        elif any(ord(char) >= 0x0C00 and ord(char) <= 0x0C7F for char in all_user_text):  # Telugu
             conversation_language = "telugu"
-        elif any(ord(char) >= 0x0B80 and ord(char) <= 0x0BFF for char in first_user_text):  # Tamil
+        elif any(ord(char) >= 0x0B80 and ord(char) <= 0x0BFF for char in all_user_text):  # Tamil
             conversation_language = "tamil"
-        elif any(ord(char) >= 0x0D00 and ord(char) <= 0x0D7F for char in first_user_text):  # Malayalam
+        elif any(ord(char) >= 0x0D00 and ord(char) <= 0x0D7F for char in all_user_text):  # Malayalam
             conversation_language = "malayalam"
         # Marathi uses same Devanagari as Hindi, would need more sophisticated detection
+        
+        # Debug log
+        print(f"[{ucid}] 🌐 Detected conversation language: {conversation_language}")
     
     # Create transcript data matching TypeScript format EXACTLY
     transcript_data = {
