@@ -67,16 +67,15 @@ class GeminiConnection:
             # Initialize Gemini client
             self.client = genai.Client(api_key=Config.GEMINI_API_KEY)
             
-            # Create config dict - matching official Google cookbook example
-            # Simple dict format, not complex types
-            # Enable transcriptions for both input (user speech) and output (assistant speech)
+            # Create config dict - matching official Google API documentation
+            # https://ai.google.dev/api/multimodal-live#audio-transcriptions
             config = {
                 "system_instruction": self.agent_instructions,
                 "response_modalities": ["AUDIO"],
                 "tools": [create_transfer_tool()],
-                # Enable transcription alongside audio (camelCase as per API spec)
-                "outputTranscription": {},  # Transcribe assistant's spoken audio
-                "inputTranscription": {},   # Transcribe user's spoken audio
+                # Enable transcription alongside audio (snake_case as per official docs)
+                "output_audio_transcription": {},  # Transcribe assistant's spoken audio → server_content.output_transcription.text
+                "input_audio_transcription": {},   # Transcribe user's spoken audio → server_content.input_transcription.text
             }
             
             # Return the connection context manager
