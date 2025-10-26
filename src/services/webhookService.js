@@ -339,6 +339,12 @@ class WebhookService {
    * Detect the conversational language based on user responses
    */
   detectConversationalLanguage(transcriptData) {
+    // First, check if conversation_language is already detected in transcript
+    if (transcriptData?.conversation_language) {
+      return transcriptData.conversation_language;
+    }
+    
+    // Fallback to pattern-based detection
     const conversation = transcriptData?.conversation || [];
     
     // Get user messages (customer responses)
