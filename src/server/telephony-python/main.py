@@ -1110,10 +1110,13 @@ async def handle_client(websocket):
 async def main():
     """Main entry point"""
     print("\n🐍 Starting Python Telephony Service with librosa...")
-    print(f"🚀 WebSocket server starting on ws://{Config.HOST}:{Config.PORT}/ws\n")
+    
+    # Different WebSocket path for hybrid testing (port 8081)
+    ws_path = "/wsNew1" if Config.PORT == 8081 else "/ws"
+    print(f"🚀 WebSocket server starting on ws://{Config.HOST}:{Config.PORT}{ws_path}\n")
     
     async with websockets.serve(handle_client, Config.HOST, Config.PORT):
-        print(f"✅ Server listening on ws://{Config.HOST}:{Config.PORT}/ws")
+        print(f"✅ Server listening on ws://{Config.HOST}:{Config.PORT}{ws_path}")
         print("📞 Ready to accept calls!\n")
         await asyncio.Future()  # Run forever
 

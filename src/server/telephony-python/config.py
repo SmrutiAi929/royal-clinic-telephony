@@ -63,7 +63,9 @@ class Config:
         print("=" * 60)
         print("🐍 Python Telephony Service Configuration - v4.4.0")
         print("=" * 60)
-        print(f"🌐 Server: ws://{cls.HOST}:{cls.PORT}/ws")
+        # Different WebSocket path for hybrid testing (port 8081)
+        ws_path = "/wsNew1" if cls.PORT == 8081 else "/ws"
+        print(f"🌐 Server: ws://{cls.HOST}:{cls.PORT}{ws_path}")
         print(f"🤖 Voice API: Gemini Live API")
         print(f"📦 Model: {cls.GEMINI_MODEL}")
         print(f"🎵 Audio: {cls.SAMPLE_RATE_TELEPHONY}Hz → {cls.SAMPLE_RATE_GEMINI_IN}Hz (input, 2x upsample)")
