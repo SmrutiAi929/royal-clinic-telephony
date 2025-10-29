@@ -153,6 +153,7 @@ class Session:
         self.start_time = time.time()
         self.connected = True
         self.transcript_saved = False  # Track if transcript was already saved (e.g., during transfer)
+        self.customer_number = None  # Customer phone number from Waybeo (did field)
         
         # Audio buffering for consistent chunk sizes
         self.audio_buffer = []  # Buffer to accumulate small audio chunks
@@ -771,6 +772,8 @@ def save_transcript(session: Session):
         "call_end_time": call_end_time,
         "call_duration": call_duration,
         "conversation_language": conversation_language,  # Detected language
+        "customer_number": session.customer_number,  # Customer phone number from Waybeo (did field)
+        "did": session.customer_number,  # Also save as 'did' for webhook compatibility
         
         # Full conversation with timestamps (matches TypeScript fullTranscript)
         "conversation": [
@@ -1025,6 +1028,13 @@ async def handle_client(websocket):
                     ucid = msg.get("data", {}).get("ucid", ucid)
                     session.ucid = ucid
                     sessions[ucid] = session
+                    
+                    # Capture customer phone number from Waybeo (did field)
+                    did = msg.get("did") or msg.get("data", {}).get("did")
+                    if did:
+                        session.customer_number = did
+                        print(f"[{ucid}] 📞 Customer number: {did}")
+                    
                     print(f"[{ucid}] 🎬 Call started")
                     
                     # 🎉 HYBRID AGENT: Play cached greeting instantly (if available)
