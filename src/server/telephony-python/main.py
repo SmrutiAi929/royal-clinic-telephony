@@ -48,6 +48,63 @@ audio_processor = get_audio_processor(Config.SAMPLE_RATE_TELEPHONY, Config.SAMPL
 Path(Config.DATA_DIR).mkdir(parents=True, exist_ok=True)
 
 
+# ============================================================================
+# HYBRID AGENT: Cached Audio Player
+# ============================================================================
+
+class CachedAudioPlayer:
+    """
+    Plays pre-recorded greeting audio instantly when call connects.
+    
+    Benefits:
+    - Instant greeting (no 1-2 second wait for Gemini)
+    - Consistent quality
+    - Reduces API load
+    """
+    
+    CACHE_DIR = Path("data/cached_audio")
+    
+    def __init__(self):
+        """Initialize cached audio player"""
+        if not self.CACHE_DIR.exists():
+            print(f"⚠️  Warning: Cached audio directory not found: {self.CACHE_DIR}")
+            print(f"   Run: python3 scripts/generate_greeting.py")
+        else:
+            print(f"✅ Cached audio directory: {self.CACHE_DIR}")
+    
+    def get_greeting(self) -> Optional[bytes]:
+        """
+        Load English greeting audio.
+        
+        Returns:
+            Audio bytes (24kHz, 16-bit mono PCM) or None if not found
+        """
+        greeting_file = self.CACHE_DIR / "greeting_english.pcm"
+        
+        if not greeting_file.exists():
+            print(f"⚠️  Greeting file not found: {greeting_file}")
+            return None
+        
+        try:
+            with open(greeting_file, 'rb') as f:
+                audio_data = f.read()
+            
+            if len(audio_data) == 0:
+                print(f"⚠️  Greeting file is empty")
+                return None
+            
+            print(f"✅ Loaded greeting: {len(audio_data)} bytes ({len(audio_data)/1024:.1f} KB)")
+            return audio_data
+            
+        except Exception as e:
+            print(f"❌ Error loading greeting: {e}")
+            return None
+
+
+# Initialize cached audio player
+cached_audio_player = CachedAudioPlayer()
+
+
 class Session:
     """Represents a single call session"""
     
@@ -140,6 +197,82 @@ class Session:
         """Get call duration in milliseconds"""
         return int((time.time() - self.start_time) * 1000)
     
+    async def play_cached_audio(self, audio_bytes: bytes, description: str = "cached audio"):
+        """
+        Play cached audio (greeting) to the user.
+        
+        Cached audio is in Gemini's output format (24kHz, 16-bit mono PCM).
+        We downsample to 8kHz and stream to telephony client.
+        
+        Args:
+            audio_bytes: Raw PCM audio from cache file
+            description: Description for logging
+        """
+        if not audio_bytes or not self.client_ws:
+            return
+        
+        try:
+            import numpy as np
+            
+            print(f"[{self.ucid}] 🎵 Playing {description}")
+            print(f"[{self.ucid}]    Input: {len(audio_bytes)} bytes ({len(audio_bytes)/1024:.1f} KB)")
+            
+            # Convert to base64 (same format as Gemini output)
+            audio_b64 = base64.b64encode(audio_bytes).decode('utf-8')
+            
+            # Process through same pipeline as Gemini audio
+            # This downsamples 24kHz → 8kHz
+            samples_8k = audio_processor.process_output_audio(audio_b64)
+            
+            # Ensure it's a list
+            if isinstance(samples_8k, np.ndarray):
+                samples_8k = samples_8k.tolist()
+            
+            if not samples_8k or len(samples_8k) == 0:
+                print(f"[{self.ucid}] ⚠️  No samples after processing")
+                return
+            
+            duration_sec = len(samples_8k) / 8000
+            print(f"[{self.ucid}]    Output: {len(samples_8k)} samples @ 8kHz = {duration_sec:.2f}s")
+            
+            # Stream in chunks (200ms = 1600 samples @ 8kHz)
+            chunk_size = 1600
+            total_chunks = (len(samples_8k) + chunk_size - 1) // chunk_size
+            
+            for i in range(0, len(samples_8k), chunk_size):
+                chunk = samples_8k[i:i+chunk_size]
+                chunk_num = (i // chunk_size) + 1
+                
+                payload = {
+                    "event": "media",
+                    "type": "media",
+                    "ucid": self.ucid,
+                    "data": {
+                        "samples": chunk,
+                        "bitsPerSample": 16,
+                        "sampleRate": 8000,
+                        "channelCount": 1,
+                        "numberOfFrames": len(chunk),
+                        "type": "data"
+                    }
+                }
+                
+                await self.client_ws.send(json.dumps(payload))
+                
+                if chunk_num == 1 or chunk_num == total_chunks:
+                    print(f"[{self.ucid}] 📤 Chunk {chunk_num}/{total_chunks} sent")
+                
+                # Small delay for smooth streaming
+                if i + chunk_size < len(samples_8k):
+                    await asyncio.sleep(0.05)  # 50ms between chunks
+            
+            print(f"[{self.ucid}] ✅ {description} playback complete")
+            
+        except Exception as e:
+            print(f"[{self.ucid}] ❌ Error playing cached audio: {e}")
+            import traceback
+            traceback.print_exc()
+    
     async def buffer_and_send_audio(self, samples: list):
         """
         Buffer audio samples and send in consistent chunks
@@ -219,7 +352,44 @@ sessions: Dict[str, Session] = {}
 
 
 # Agent instructions (multilingual, same as TypeScript)
-AGENT_INSTRUCTIONS = """# 🚨 CRITICAL: Tool Calling Protocol
+AGENT_INSTRUCTIONS = """# 🎤 HYBRID AGENT MODE - GREETING ALREADY PLAYED
+
+🚨 **CRITICAL - READ THIS FIRST:**
+
+When this call started, a **pre-recorded greeting** was automatically played to the customer:
+**"Hello! Welcome to Dee Emm Mahindra dealer. How may I help you today?"**
+
+**YOU DID NOT SAY THIS - IT WAS ALREADY PLAYED BEFORE YOU CONNECTED**
+
+## What This Means for You:
+
+1. **DO NOT repeat the greeting**
+   - The customer already heard "Hello! Welcome to Dee Emm Mahindra..."
+   - DO NOT say it again
+
+2. **Start directly with data collection**
+   - When customer says "Hello" or "Hi" → They're responding to the pre-recorded greeting
+   - Simply acknowledge and ask for their name
+   - Example: "Sure, I'll be happy to help! May I know your name please?"
+
+3. **If customer has a specific request**
+   - Respond directly to their request
+   - Then ask for their name
+   - Example: "Great! I'll help you with that. May I know your name please?"
+
+**NEVER SAY:**
+- ❌ "Namaskar... Welcome to Dee Emm Mahindra..." (already played!)
+- ❌ "How may I help you?" (already asked in greeting!)
+- ❌ Any variation of the greeting
+
+**ALWAYS:**
+- ✅ Acknowledge their response
+- ✅ Ask for name or respond to query
+- ✅ Keep conversation flowing naturally
+
+---
+
+# 🚨 CRITICAL: Tool Calling Protocol
 **YOU MUST CALL THE transfer_call FUNCTION - NOT JUST SAY IT**
 
 You are a friendly Mahindra car dealership assistant helping customers interested in purchasing vehicles.
@@ -824,6 +994,16 @@ async def handle_client(websocket):
                     session.ucid = ucid
                     sessions[ucid] = session
                     print(f"[{ucid}] 🎬 Call started")
+                    
+                    # 🎉 HYBRID AGENT: Play cached greeting instantly
+                    greeting_audio = cached_audio_player.get_greeting()
+                    if greeting_audio:
+                        # Small delay to ensure telephony channel is ready
+                        await asyncio.sleep(1.0)
+                        print(f"[{ucid}] 🎤 Playing cached greeting (English)")
+                        await session.play_cached_audio(greeting_audio, "Greeting (English, cached)")
+                    else:
+                        print(f"[{ucid}] ⚠️  No cached greeting available - Gemini will greet")
                 
                 elif event == "stop" or event == "end" or event == "close":
                     # Client is ending the call
