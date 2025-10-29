@@ -56,21 +56,31 @@ class CachedAudioPlayer:
     """
     Plays pre-recorded greeting audio instantly when call connects.
     
+    SMART AUTO-CAPTURE:
+    - First call: Gemini generates greeting naturally → captured and saved
+    - Subsequent calls: Cached greeting plays instantly (<1 sec)
+    - Perfect voice consistency (same model, same API)
+    
     Benefits:
     - Instant greeting (no 1-2 second wait for Gemini)
-    - Consistent quality
-    - Reduces API load
+    - Zero setup (automatic bootstrap)
+    - Perfect voice match (captured from live API)
+    - Built-in fallback (if cache fails, Gemini generates)
     """
     
     CACHE_DIR = Path("data/cached_audio")
     
     def __init__(self):
         """Initialize cached audio player"""
-        if not self.CACHE_DIR.exists():
-            print(f"⚠️  Warning: Cached audio directory not found: {self.CACHE_DIR}")
-            print(f"   Run: python3 scripts/generate_greeting.py")
+        # Ensure cache directory exists
+        self.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        
+        greeting_file = self.CACHE_DIR / "greeting_english.pcm"
+        if greeting_file.exists():
+            print(f"✅ Cached greeting found: {greeting_file}")
         else:
-            print(f"✅ Cached audio directory: {self.CACHE_DIR}")
+            print(f"ℹ️  No cached greeting yet - will auto-capture from first call")
+            print(f"   First call will bootstrap the cache automatically")
     
     def get_greeting(self) -> Optional[bytes]:
         """
@@ -82,7 +92,6 @@ class CachedAudioPlayer:
         greeting_file = self.CACHE_DIR / "greeting_english.pcm"
         
         if not greeting_file.exists():
-            print(f"⚠️  Greeting file not found: {greeting_file}")
             return None
         
         try:
@@ -99,6 +108,33 @@ class CachedAudioPlayer:
         except Exception as e:
             print(f"❌ Error loading greeting: {e}")
             return None
+    
+    def save_greeting(self, audio_data: bytes) -> bool:
+        """
+        Save captured greeting audio for future use.
+        
+        This is called automatically when we capture greeting from Gemini.
+        
+        Args:
+            audio_data: Raw PCM audio from Gemini (24kHz, 16-bit mono)
+            
+        Returns:
+            True if saved successfully, False otherwise
+        """
+        greeting_file = self.CACHE_DIR / "greeting_english.pcm"
+        
+        try:
+            with open(greeting_file, 'wb') as f:
+                f.write(audio_data)
+            
+            print(f"✅ Greeting cached for future calls: {greeting_file}")
+            print(f"   Size: {len(audio_data)} bytes ({len(audio_data)/1024:.1f} KB)")
+            print(f"   Future calls will use this cached greeting (instant!)")
+            return True
+            
+        except Exception as e:
+            print(f"❌ Error saving greeting: {e}")
+            return False
 
 
 # Initialize cached audio player
@@ -128,6 +164,11 @@ class Session:
         self.transcript_buffer_assistant = ""
         self.last_transcript_time_user = time.time()
         self.last_transcript_time_assistant = time.time()
+        
+        # AUTO-CAPTURE: Track greeting capture for first-call bootstrap
+        self.capturing_greeting = False
+        self.greeting_audio_buffer = b''  # Buffer to accumulate greeting audio
+        self.greeting_transcript = ""  # Track what Gemini says for verification
         
         print(f"[{ucid}] 📞 New session created")
     
@@ -352,42 +393,7 @@ sessions: Dict[str, Session] = {}
 
 
 # Agent instructions (multilingual, same as TypeScript)
-AGENT_INSTRUCTIONS = """# 🎤 HYBRID AGENT MODE - GREETING ALREADY PLAYED
-
-🚨 **CRITICAL - READ THIS FIRST:**
-
-When this call started, a **pre-recorded greeting** was automatically played to the customer:
-**"Hello! Welcome to Dee Emm Mahindra dealer. How may I help you today?"**
-
-**YOU DID NOT SAY THIS - IT WAS ALREADY PLAYED BEFORE YOU CONNECTED**
-
-## What This Means for You:
-
-1. **DO NOT repeat the greeting**
-   - The customer already heard "Hello! Welcome to Dee Emm Mahindra..."
-   - DO NOT say it again
-
-2. **Start directly with data collection**
-   - When customer says "Hello" or "Hi" → They're responding to the pre-recorded greeting
-   - Simply acknowledge and ask for their name
-   - Example: "Sure, I'll be happy to help! May I know your name please?"
-
-3. **If customer has a specific request**
-   - Respond directly to their request
-   - Then ask for their name
-   - Example: "Great! I'll help you with that. May I know your name please?"
-
-**NEVER SAY:**
-- ❌ "Namaskar... Welcome to Dee Emm Mahindra..." (already played!)
-- ❌ "How may I help you?" (already asked in greeting!)
-- ❌ Any variation of the greeting
-
-**ALWAYS:**
-- ✅ Acknowledge their response
-- ✅ Ask for name or respond to query
-- ✅ Keep conversation flowing naturally
-
----
+AGENT_INSTRUCTIONS = """
 
 # 🚨 CRITICAL: Tool Calling Protocol
 **YOU MUST CALL THE transfer_call FUNCTION - NOT JUST SAY IT**
@@ -919,6 +925,10 @@ async def handle_gemini_connection(session: Session):
                         text = event.get("text", "")
                         
                         if text:
+                            # AUTO-CAPTURE: Track greeting transcript during bootstrap
+                            if session.capturing_greeting and role == "assistant":
+                                session.greeting_transcript += " " + text
+                            
                             # Buffer transcripts - accumulate words into complete sentences
                             session.buffer_transcript(text, role)
                     
@@ -926,6 +936,12 @@ async def handle_gemini_connection(session: Session):
                     elif event_type == "audio_delta":
                         audio_b64 = event.get("audio_base64")
                         if audio_b64 and session.client_ws:
+                            # AUTO-CAPTURE: Capture greeting audio during bootstrap
+                            if session.capturing_greeting:
+                                # Store raw audio (24kHz PCM) for caching
+                                audio_bytes = base64.b64decode(audio_b64)
+                                session.greeting_audio_buffer += audio_bytes
+                            
                             # Process audio: 24kHz → 8kHz with librosa
                             samples_8k = audio_processor.process_output_audio(audio_b64)
                             
@@ -938,6 +954,22 @@ async def handle_gemini_connection(session: Session):
                         await session.flush_audio_buffer()
                         # Flush any remaining buffered transcripts (incomplete sentences)
                         session.flush_transcript_buffers()
+                        
+                        # AUTO-CAPTURE: Save greeting if this was bootstrap call
+                        if session.capturing_greeting:
+                            print(f"[{ucid}] 📦 Greeting captured during bootstrap!")
+                            print(f"[{ucid}]    Transcript: \"{session.greeting_transcript.strip()}\"")
+                            print(f"[{ucid}]    Audio size: {len(session.greeting_audio_buffer)} bytes")
+                            
+                            # Save for future calls
+                            if len(session.greeting_audio_buffer) > 0:
+                                cached_audio_player.save_greeting(session.greeting_audio_buffer)
+                            else:
+                                print(f"[{ucid}] ⚠️  No audio captured - greeting might be empty")
+                            
+                            # Stop capturing (only needed once)
+                            session.capturing_greeting = False
+                        
                         if event_type == "interrupted":
                             print(f"[{ucid}] 🔄 Model generation interrupted")
                     
@@ -995,15 +1027,20 @@ async def handle_client(websocket):
                     sessions[ucid] = session
                     print(f"[{ucid}] 🎬 Call started")
                     
-                    # 🎉 HYBRID AGENT: Play cached greeting instantly
+                    # 🎉 HYBRID AGENT: Play cached greeting instantly (if available)
                     greeting_audio = cached_audio_player.get_greeting()
                     if greeting_audio:
-                        # Small delay to ensure telephony channel is ready
-                        await asyncio.sleep(1.0)
+                        # Cached greeting exists - play it instantly!
+                        await asyncio.sleep(1.0)  # Small delay for channel ready
                         print(f"[{ucid}] 🎤 Playing cached greeting (English)")
                         await session.play_cached_audio(greeting_audio, "Greeting (English, cached)")
                     else:
-                        print(f"[{ucid}] ⚠️  No cached greeting available - Gemini will greet")
+                        # No cached greeting - BOOTSTRAP MODE
+                        # Let Gemini generate greeting naturally and capture it
+                        print(f"[{ucid}] 🔄 BOOTSTRAP MODE: No cached greeting yet")
+                        print(f"[{ucid}]    Gemini will generate greeting naturally")
+                        print(f"[{ucid}]    Audio will be auto-captured for future calls")
+                        session.capturing_greeting = True
                 
                 elif event == "stop" or event == "end" or event == "close":
                     # Client is ending the call
