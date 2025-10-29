@@ -30,7 +30,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-GEMINI_MODEL = 'gemini-2.0-flash-exp'  # Use stable model for audio generation
+# Use same model as live agent for voice consistency
+GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash-native-audio-preview-09-2025')
 
 # Output directory
 OUTPUT_DIR = project_root / "data" / "cached_audio"
