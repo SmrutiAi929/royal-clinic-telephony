@@ -1,0 +1,50 @@
+═══════════════════════════════════════════════════════════════
+  HYBRID AGENT - QUICK START CARD
+═══════════════════════════════════════════════════════════════
+
+📍 GOAL: Test instant greeting on port 8081 (parallel to 8080)
+
+═══════════════════════════════════════════════════════════════
+STEP 1: Generate Greeting (Local)
+═══════════════════════════════════════════════════════════════
+
+cd /Users/gulshan/Cursor/singleinterfaceVoiceAgent2.0
+git checkout v4.4.2-hybrid-greeting
+python3 scripts/generate_greeting.py
+
+✅ Creates: data/cached_audio/greeting_english.pcm
+
+═══════════════════════════════════════════════════════════════
+STEP 2: Deploy to GCP VM
+═══════════════════════════════════════════════════════════════
+
+# Copy greeting
+scp data/cached_audio/greeting_english.pcm \\
+    info@your-vm:/opt/voiceagent/data/cached_audio/
+
+# SSH and deploy
+ssh info@your-vm
+cd /opt/voiceagent
+git fetch && git checkout v4.4.2-hybrid-greeting
+
+# Start on port 8081 (parallel to 8080)
+PYTHONUNBUFFERED=1 PYTHON_PORT=8081 nohup python3 \\
+  src/server/telephony-python/main.py \\
+  > logs/python-telephony-hybrid.log 2>&1 &
+
+tail -f logs/python-telephony-hybrid.log
+
+═══════════════════════════════════════════════════════════════
+STEP 3: Configure & Test
+═══════════════════════════════════════════════════════════════
+
+1. Route test number to port 8081
+2. Call and verify instant greeting (<1 sec)
+3. Confirm no duplicate greeting
+4. Test full flow: Name → Car → Email → Transfer
+
+═══════════════════════════════════════════════════════════════
+✅ SUCCESS = Greeting plays instantly, no duplicates
+❌ ROLLBACK = pkill -f "PYTHON_PORT=8081" (8080 unaffected)
+═══════════════════════════════════════════════════════════════
+
