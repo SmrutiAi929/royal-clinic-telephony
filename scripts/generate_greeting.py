@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """
-Generate cached greeting audio for hybrid voice agent.
-
-This script generates a single English greeting audio file that will be
-played instantly when a call connects, eliminating the 1-2 second delay
-of waiting for Gemini to generate audio.
+Manual Greeting Generator
+Generates and saves the cached greeting file for hybrid agent
 
 Usage:
     python3 scripts/generate_greeting.py
@@ -12,209 +9,191 @@ Usage:
 Output:
     data/cached_audio/greeting_english.pcm (24kHz, 16-bit mono PCM)
 """
-
 import asyncio
-import os
 import sys
+import os
+import time
 from pathlib import Path
+import numpy as np
 import base64
 
-# Add project root to path
-project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root))
+# Add parent directory to path to import modules
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# Import config (handle hyphenated module name)
+import importlib.util
+config_path = Path(__file__).parent.parent / "src" / "server" / "telephony-python" / "config.py"
+spec = importlib.util.spec_from_file_location("config", config_path)
+config_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(config_module)
+Config = config_module.Config
 from google import genai
-from dotenv import load_dotenv
+from google.genai import types
 
-# Load environment variables
-load_dotenv()
-
-GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-
-# NOTE: Preview model (gemini-2.5-flash-native-audio-preview-09-2025) 
-# doesn't support generateContent API, only Live API.
-# Use stable model for greeting generation instead.
-GEMINI_MODEL = 'gemini-1.5-flash-8b'  # Stable model with audio generation support
-
-# Output directory
-OUTPUT_DIR = project_root / "data" / "cached_audio"
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-# Greeting text (English only, always the same)
-GREETING_TEXT = "Hello! Welcome to Dee Emm Mahindra dealer. How may I help you today?"
-
+# Greeting text (must match agent instructions)
+GREETING_TEXT = "Namaskar... Welcome to Dee Emm Mahindra dealer... How may I help you today?"
 
 async def generate_greeting():
-    """Generate greeting audio using Gemini"""
-    
-    print("=" * 70)
-    print("🎤 Greeting Audio Generator for Hybrid Agent")
-    print("=" * 70)
+    """
+    Generate greeting audio using Gemini API and save to cache
+    """
+    print("🎤 Generating greeting audio...")
+    print(f"📝 Greeting text: {GREETING_TEXT}")
     print()
     
-    # Check API key
-    if not GEMINI_API_KEY:
-        print("❌ ERROR: GEMINI_API_KEY not set")
-        print("   Set in .env file or environment")
-        return None
+    # Validate config
+    Config.validate()
     
-    print(f"✅ API Key: {GEMINI_API_KEY[:10]}...{GEMINI_API_KEY[-4:]}")
-    print(f"✅ Model: {GEMINI_MODEL}")
-    print(f"✅ Output: {OUTPUT_DIR / 'greeting_english.pcm'}")
+    # Print config info
+    print(f"📋 Configuration:")
+    print(f"   Model: {Config.GEMINI_MODEL}")
+    print(f"   API Key: {Config.GEMINI_API_KEY[:20]}..." if Config.GEMINI_API_KEY else "   API Key: Not set")
     print()
     
-    # Vocal instructions for natural Indian English
-    system_instruction = """You are a warm, professional voice for a Mahindra car dealership.
-
-CRITICAL VOCAL REQUIREMENTS:
-- Natural Indian English accent
-- Warm, welcoming tone (like greeting a guest)
-- Clear enunciation
-- Moderate, friendly pace
-- Professional but approachable
-
-Speak ONLY this exact greeting:
-"Hello! Welcome to Dee Emm Mahindra dealer. How may I help you today?"
-
-DELIVERY NOTES:
-- Smile in your voice
-- Emphasize "Welcome" warmly
-- "Dee Emm" = two separate words, clearly pronounced
-- "Mahindra" = Indian pronunciation (muh-HIN-drah)
-- End with upward inflection on "today?" (friendly question)
-
-Do NOT add any extra words, just speak this greeting naturally."""
-
-    print(f"📝 Generating greeting:")
-    print(f'   "{GREETING_TEXT}"')
-    print()
-    print("🔊 Vocal style: Warm Indian English, professional tone")
-    print()
+    # Ensure output directory exists
+    output_dir = Path("data/cached_audio")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / "greeting_english.pcm"
     
     try:
-        # Initialize client
-        client = genai.Client(api_key=GEMINI_API_KEY)
+        # Initialize Gemini client
+        client = genai.Client(api_key=Config.GEMINI_API_KEY)
         
-        print("🔌 Connecting to Gemini...")
+        # Create config for audio-only response
+        config = {
+            "system_instruction": f"You are a friendly Mahindra car dealership assistant. Say this greeting exactly: '{GREETING_TEXT}'",
+            "response_modalities": ["AUDIO"],
+            "output_audio_transcription": {},
+        }
         
-        # Generate audio
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=GREETING_TEXT,
-            config={
-                'system_instruction': system_instruction,
-                'response_modalities': ['AUDIO'],
-            }
-        )
-        
-        print("✅ Audio generated")
+        print(f"🤖 Connecting to Gemini Live API...")
+        print(f"   Model: {Config.GEMINI_MODEL}")
+        print(f"   Using: client.aio.live.connect() (Live API)")
         print()
         
-        # Extract audio data
-        audio_data = b''
-        
-        for part in response.candidates[0].content.parts:
-            if hasattr(part, 'inline_data') and part.inline_data:
-                # Audio is in inline_data.data (base64 encoded)
-                if hasattr(part.inline_data, 'data'):
-                    audio_b64 = part.inline_data.data
-                    audio_bytes = base64.b64decode(audio_b64)
-                    audio_data += audio_bytes
-        
-        if not audio_data:
-            print("❌ No audio data in response")
-            return None
-        
-        # Verify audio
-        print("🔍 Verifying audio quality...")
-        
-        # Basic size check
-        size_kb = len(audio_data) / 1024
-        duration_estimate = len(audio_data) / 48000  # 24kHz * 2 bytes = 48000 bytes/sec
-        
-        print(f"   📊 Size: {len(audio_data)} bytes ({size_kb:.1f} KB)")
-        print(f"   ⏱️  Duration: ~{duration_estimate:.1f} seconds")
-        
-        if len(audio_data) < 10000:  # Less than ~0.2 seconds
-            print(f"   ⚠️  WARNING: Audio seems too short")
-        elif len(audio_data) > 200000:  # More than ~4 seconds
-            print(f"   ⚠️  WARNING: Audio seems too long")
-        else:
-            print(f"   ✅ Size looks good")
-        
-        # Check for silence (basic check on first/last bytes)
-        import struct
-        first_samples = struct.unpack('<10h', audio_data[:20])
-        last_samples = struct.unpack('<10h', audio_data[-20:])
-        
-        if max(abs(s) for s in first_samples + last_samples) < 100:
-            print(f"   ⚠️  WARNING: Audio appears very quiet or silent")
-        else:
-            print(f"   ✅ Audio has content")
-        
-        print()
-        
-        # Save file
-        output_file = OUTPUT_DIR / "greeting_english.pcm"
-        
-        print(f"💾 Saving audio to: {output_file}")
-        with open(output_file, 'wb') as f:
-            f.write(audio_data)
-        
-        print(f"✅ Saved successfully")
-        print()
-        
-        # Show hex preview (first 64 bytes)
-        print("📋 Hex preview (first 64 bytes):")
-        preview = audio_data[:64]
-        for i in range(0, len(preview), 16):
-            hex_str = ' '.join(f'{b:02x}' for b in preview[i:i+16])
-            print(f"   {i:04x}  {hex_str}")
-        print()
-        
-        # Instructions for testing
-        print("=" * 70)
-        print("✅ GREETING AUDIO GENERATED SUCCESSFULLY!")
-        print("=" * 70)
-        print()
-        print("📋 NEXT STEPS:")
-        print()
-        print("1. TEST AUDIO LOCALLY (if you have ffplay):")
-        print(f"   ffplay -f s16le -ar 24000 -ac 1 {output_file}")
-        print()
-        print("2. OR CONVERT TO WAV FOR EASIER TESTING:")
-        print(f"   ffmpeg -f s16le -ar 24000 -ac 1 -i {output_file} greeting_test.wav")
-        print("   # Then play: aplay greeting_test.wav")
-        print()
-        print("3. DEPLOY TO GCP VM:")
-        print("   scp data/cached_audio/greeting_english.pcm \\")
-        print("       vm:/opt/voiceagent/data/cached_audio/")
-        print()
-        print("4. VERIFY IT SOUNDS LIKE:")
-        print(f'   "{GREETING_TEXT}"')
-        print()
-        print("   Should NOT sound like:")
-        print('   - "is this" (corrupted)')
-        print('   - Silent or garbled')
-        print('   - Wrong language')
-        print()
-        
-        return audio_data
-        
+        # Connect to Gemini
+        async with client.aio.live.connect(
+            model=Config.GEMINI_MODEL,
+            config=config
+        ) as session:
+            print("✅ Connected to Gemini")
+            
+            # Send text prompt to generate greeting
+            print("📤 Sending greeting request...")
+            await session.send(
+                types.LiveRequest(
+                    prompt=types.Prompt(
+                        text="Say the greeting now."
+                    )
+                )
+            )
+            
+            # Collect audio chunks
+            audio_chunks = []
+            transcript = ""
+            audio_received = False
+            last_audio_time = time.time()
+            timeout = 10  # 10 second timeout
+            
+            print("🎧 Receiving audio...")
+            
+            async for response in session:
+                current_time = time.time()
+                
+                # Check for server_content
+                if hasattr(response, 'server_content'):
+                    content = response.server_content
+                    
+                    # Collect audio
+                    if hasattr(content, 'output_audio') and content.output_audio:
+                        audio_data = content.output_audio
+                        if hasattr(audio_data, 'data'):
+                            # Decode base64 audio
+                            audio_bytes = base64.b64decode(audio_data.data)
+                            audio_chunks.append(audio_bytes)
+                            audio_received = True
+                            last_audio_time = current_time
+                            print(f"   📦 Received audio chunk: {len(audio_bytes)} bytes")
+                    
+                    # Collect transcript
+                    if hasattr(content, 'output_transcription') and content.output_transcription:
+                        if hasattr(content.output_transcription, 'text'):
+                            transcript = content.output_transcription.text
+                            print(f"   📝 Transcript: {transcript}")
+                
+                # Check timeout - if no audio for 2 seconds, consider complete
+                if audio_received and (current_time - last_audio_time) > 2.0:
+                    print("   ⏱️  No more audio chunks (2s timeout)")
+                    break
+            
+            # Wait a bit more for any final chunks
+            if audio_received:
+                await asyncio.sleep(0.5)
+            
+            if not audio_chunks:
+                print("❌ No audio received from Gemini")
+                return False
+            
+            # Combine all audio chunks
+            print(f"\n📊 Processing {len(audio_chunks)} audio chunks...")
+            combined_audio = b''.join(audio_chunks)
+            
+            # Convert audio bytes to numpy array
+            # Gemini outputs 24kHz, 16-bit mono PCM
+            audio_array = np.frombuffer(combined_audio, dtype=np.int16)
+            
+            # Validate audio size (should be 48KB-240KB for 1-5 seconds)
+            audio_size_kb = len(combined_audio) / 1024
+            duration_sec = len(audio_array) / 24000  # 24kHz sample rate
+            
+            print(f"✅ Audio received:")
+            print(f"   Size: {len(combined_audio)} bytes ({audio_size_kb:.1f} KB)")
+            print(f"   Duration: {duration_sec:.2f} seconds")
+            print(f"   Sample rate: 24kHz")
+            print(f"   Format: 16-bit mono PCM")
+            
+            # Validate size (48KB-240KB expected)
+            if audio_size_kb < 48:
+                print(f"⚠️  Warning: Audio size ({audio_size_kb:.1f} KB) is below minimum (48 KB)")
+                print("   This might be too short. Consider regenerating.")
+            elif audio_size_kb > 240:
+                print(f"⚠️  Warning: Audio size ({audio_size_kb:.1f} KB) exceeds expected maximum (240 KB)")
+                print("   This might be too long. Consider regenerating.")
+            
+            # Save as PCM file (24kHz, 16-bit mono)
+            with open(output_path, 'wb') as f:
+                f.write(combined_audio)
+            
+            print(f"\n✅ Greeting saved successfully!")
+            print(f"   File: {output_path}")
+            print(f"   Size: {audio_size_kb:.1f} KB")
+            print(f"   Duration: {duration_sec:.2f} seconds")
+            print(f"   Transcript: {transcript}")
+            print()
+            print("🎯 Next steps:")
+            print("   1. Restart hybrid agent: pkill -f 'PYTHON_PORT=8081' && <restart command>")
+            print("   2. Make a test call - greeting should play instantly!")
+            
+            return True
+            
     except Exception as e:
-        print(f"❌ Error generating audio: {e}")
+        print(f"❌ Error generating greeting: {e}")
         import traceback
         traceback.print_exc()
-        return None
+        return False
 
 
 if __name__ == "__main__":
-    result = asyncio.run(generate_greeting())
+    print("=" * 60)
+    print("🎤 Manual Greeting Generator")
+    print("=" * 60)
+    print()
     
-    if result:
-        print("🎉 SUCCESS - Greeting audio ready for hybrid agent!")
+    success = asyncio.run(generate_greeting())
+    
+    if success:
+        print("✅ Greeting generation completed successfully!")
         sys.exit(0)
     else:
-        print("❌ FAILED - Could not generate greeting audio")
+        print("❌ Greeting generation failed!")
         sys.exit(1)
-

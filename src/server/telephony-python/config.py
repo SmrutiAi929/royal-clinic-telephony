@@ -18,7 +18,7 @@ class Config:
     # Voice API Configuration
     # Using Gemini Live API for v4.4.0
     GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-    GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash-native-audio-preview-09-2025')
+    GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash-preview-native-audio-09-2025')
     
     # Legacy OpenAI Configuration (for reference/rollback)
     OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
