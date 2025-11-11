@@ -134,6 +134,24 @@ class GeminiConnection:
                 import traceback
                 traceback.print_exc()
     
+    async def send_text(self, text: str):
+        """
+        Send text prompt to Gemini to trigger immediate response
+        
+        Args:
+            text: Text prompt to send
+        """
+        if not self.session or not self.connected:
+            return
+        
+        try:
+            print(f"[{self.ucid}] 📤 Sending text prompt to trigger response: {text[:50]}...")
+            await self.session.send_realtime_input(text=text)
+        except Exception as e:
+            print(f"[{self.ucid}] ⚠️  Error sending text to Gemini: {e}")
+            import traceback
+            traceback.print_exc()
+    
     async def receive_messages(self):
         """
         Generator that yields messages from Gemini

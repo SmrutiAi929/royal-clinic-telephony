@@ -1046,6 +1046,29 @@ async def handle_client(websocket):
                         await asyncio.sleep(1.0)  # Small delay for channel ready
                         print(f"[{ucid}] 🎤 Playing cached greeting (English)")
                         await session.play_cached_audio(greeting_audio, "Greeting (English, cached)")
+                        
+                        # ⚡ CRITICAL: Trigger Gemini to start asking questions immediately
+                        # Send a text prompt to get Gemini to respond right away
+                        # Trigger in background so greeting can continue playing
+                        async def trigger_gemini_response():
+                            # Wait for greeting to finish (4.76s) + small buffer
+                            await asyncio.sleep(5.0)
+                            if session.gemini_connection and session.gemini_connection.is_connected():
+                                print(f"[{ucid}] 🚀 Triggering Gemini to start conversation...")
+                                await session.gemini_connection.send_text(
+                                    "Start the conversation now. Ask the customer for their name, car model, or email. Choose one and ask immediately."
+                                )
+                            else:
+                                print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
+                                # Retry after a short delay
+                                await asyncio.sleep(1.0)
+                                if session.gemini_connection and session.gemini_connection.is_connected():
+                                    await session.gemini_connection.send_text(
+                                        "Start the conversation now. Ask the customer for their name, car model, or email. Choose one and ask immediately."
+                                    )
+                        
+                        # Start trigger task in background
+                        asyncio.create_task(trigger_gemini_response())
                     else:
                         # No cached greeting - BOOTSTRAP MODE
                         # Let Gemini generate greeting naturally and capture it
