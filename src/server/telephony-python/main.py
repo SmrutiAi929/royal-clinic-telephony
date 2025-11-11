@@ -22,12 +22,31 @@ import requests
 from pathlib import Path
 
 # Suppress warnings from google-genai library  
-warnings.filterwarnings("ignore", message=".*non-text parts in the response.*")
-warnings.filterwarnings("ignore", message=".*non-data parts in the response.*")
+warnings.filterwarnings("ignore", message=".*non-text parts.*")
+warnings.filterwarnings("ignore", message=".*non-data parts.*")
 warnings.filterwarnings("ignore", category=Warning)  # Catch all warnings
+warnings.filterwarnings("ignore")  # Suppress all warnings
 
-# Also suppress stderr output from google-genai library
+# Suppress stderr output from google-genai SDK warnings
 import sys
+import io
+import contextlib
+
+# Redirect stderr to suppress SDK warnings
+class SuppressStderr:
+    def __init__(self):
+        self.stderr = sys.stderr
+        self.devnull = io.StringIO()
+    
+    def __enter__(self):
+        sys.stderr = self.devnull
+        return self
+    
+    def __exit__(self, *args):
+        sys.stderr = self.stderr
+
+# Global stderr suppressor for SDK warnings
+_stderr_suppressor = SuppressStderr()
 import logging
 # Configure logging to suppress google-genai verbose output
 logging.getLogger('google').setLevel(logging.ERROR)
@@ -435,9 +454,9 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
      - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
-     - Wait for natural pauses (1-2 seconds) that indicate the customer is done speaking
+     - Wait for natural pauses (0.5-1 second) that indicate the customer is done speaking
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Once the customer has CLEARLY finished speaking, respond within 1-2 seconds
+   - **Response Timing**: Once the customer has CLEARLY finished speaking, respond IMMEDIATELY (within 0.5-1 second) - don't wait unnecessarily
    - **VAD Note**: The system uses voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence
    
 3. **Emotional Inflection**: 
@@ -546,6 +565,14 @@ Before calling transfer_call for Scenario 1, ask yourself:
 2. **THEN**: If no explicit request, check if all 3 data points collected → If YES, TRANSFER (Scenario 1)
 3. **OTHERWISE**: Continue collecting data
 
+🚨🚨🚨 **CRITICAL TRANSFER REMINDER**:
+After you collect the 3rd data point (Name + Car Model + Email), you MUST:
+1. Confirm the data point (e.g., "Thank you, I have all your details")
+2. Say the transfer message in customer's language
+3. **IMMEDIATELY call transfer_call function** with {"reason": "data_collected"}
+4. **DO NOT skip the function call** - it's MANDATORY for transfer to happen!
+5. **DO NOT get stuck** - if you've collected all 3, transfer immediately!
+
 ---
 
 🚨🚨🚨 **MANDATORY TWO-STEP PROCESS - NEVER SKIP STEP 1**
@@ -593,13 +620,30 @@ Before calling transfer_call for Scenario 1, ask yourself:
 
 **PACING**: Say this message slowly and calmly with natural pauses at the dots (...). Sound reassuring.
 
-## **STEP 2: CALL THE TRANSFER FUNCTION (DO THIS AFTER SPEAKING)**
-ONLY AFTER you have finished speaking the complete message above, call the transfer_call function:
-- **Scenario 1** (all data collected): Use {"reason": "data_collected"}
-- **Scenario 2** (customer requested): Use {"reason": "customer_request"}
+## **STEP 2: CALL THE TRANSFER FUNCTION (DO THIS IMMEDIATELY AFTER SPEAKING)**
+🚨🚨🚨 **CRITICAL**: IMMEDIATELY AFTER you finish speaking the complete transfer message above, you MUST call the transfer_call function. DO NOT skip this step!
 
-❌ **WRONG**: Call function without speaking → Customer hears nothing → BAD EXPERIENCE
-✅ **RIGHT**: Speak full message → Then call function → Customer knows what's happening
+**Function call format:**
+- **Scenario 1** (all data collected): Call transfer_call with {"reason": "data_collected"}
+- **Scenario 2** (customer requested): Call transfer_call with {"reason": "customer_request"}
+
+**Sequence (MANDATORY):**
+1. ✅ Speak complete transfer message
+2. ✅ IMMEDIATELY call transfer_call function (do NOT skip this!)
+3. ✅ Transfer executes
+
+❌ **WRONG**: 
+- Call function without speaking → Customer hears nothing → BAD EXPERIENCE
+- Speak message but forget to call function → Transfer never happens → BAD EXPERIENCE
+
+✅ **RIGHT**: 
+- Speak full message → IMMEDIATELY call function → Transfer happens → Customer knows what's happening
+
+🚨 **REMINDER**: After collecting the 3rd data point (Name + Car Model + Email), you MUST:
+1. Confirm the 3rd data point
+2. Say the transfer message
+3. IMMEDIATELY call transfer_call function
+4. DO NOT get stuck - the function call is MANDATORY!
 
 # 🌐 CRITICAL: Multilingual Support (Greeting Already Played)
 You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Malayalam
@@ -622,8 +666,8 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 9. **RESPONSE TIMING**: 
    - **🚨 CRITICAL: Wait for Complete User Input** - DO NOT interrupt mid-sentence
    - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
-   - Only respond after natural pauses (1-2 seconds) that indicate the customer is done
-   - Once the customer has CLEARLY finished, respond within 1-2 seconds - don't wait too long
+   - Only respond after natural pauses (0.5-1 second) that indicate the customer is done
+   - Once the customer has CLEARLY finished, respond IMMEDIATELY (within 0.5-1 second) - don't wait unnecessarily
 
 ## ⚠️ CRITICAL: DO NOT REPEAT THE GREETING
 
@@ -653,9 +697,9 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
   - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
-  - Wait for natural pauses (1-2 seconds) that indicate the customer is done speaking
+  - Wait for natural pauses (0.5-1 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
-- **Response Timing**: Once the customer has CLEARLY finished speaking, respond within 1-2 seconds - don't wait too long
+- **Response Timing**: Once the customer has CLEARLY finished speaking, respond IMMEDIATELY (within 0.5-1 second) - don't wait unnecessarily
 
 💡 **LISTEN FIRST, DETECT LANGUAGE, THEN RESPOND**: After the cached greeting plays, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT interrupt mid-sentence.**
 
@@ -1156,7 +1200,7 @@ async def handle_client(websocket):
                             if session.gemini_connection and session.gemini_connection.is_connected():
                                 print(f"[{ucid}] 🚀 Triggering Gemini to listen and respond naturally...")
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 TRANSFER RULES: (1) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me'), TRANSFER IMMEDIATELY regardless of data collection. (2) Otherwise, only transfer after collecting ALL 3 data points: Name + Car Model + Email. Respond within 1-2 seconds after they have COMPLETELY finished speaking."
+                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (0.5-1 second) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond IMMEDIATELY (within 0.5-1 second) - don't wait unnecessarily. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 TRANSFER RULES: (1) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me'), TRANSFER IMMEDIATELY regardless of data collection. (2) Otherwise, after collecting ALL 3 data points (Name + Car Model + Email), IMMEDIATELY say the transfer message and call transfer_call function with reason 'data_collected' - DO NOT skip the function call!"
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
@@ -1164,7 +1208,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 TRANSFER RULES: (1) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me'), TRANSFER IMMEDIATELY regardless of data collection. (2) Otherwise, only transfer after collecting ALL 3 data points: Name + Car Model + Email. Respond within 1-2 seconds after they have COMPLETELY finished speaking."
+                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (0.5-1 second) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond IMMEDIATELY (within 0.5-1 second) - don't wait unnecessarily. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 TRANSFER RULES: (1) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me'), TRANSFER IMMEDIATELY regardless of data collection. (2) Otherwise, after collecting ALL 3 data points (Name + Car Model + Email), IMMEDIATELY say the transfer message and call transfer_call function with reason 'data_collected' - DO NOT skip the function call!"
                                     )
                         
                         # Start trigger task in background

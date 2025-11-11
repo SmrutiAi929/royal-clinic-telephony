@@ -207,16 +207,25 @@ class GeminiConnection:
                     # Only use this if there IS audio data accompanying it (means it was spoken)
                     # Suppress SDK warnings about non-text parts - this is expected for audio responses
                     import warnings
+                    import sys
+                    import io
+                    # Suppress warnings and stderr for SDK warnings
                     with warnings.catch_warnings():
-                        warnings.filterwarnings("ignore", message=".*non-text parts.*")
-                        if hasattr(response, 'text') and response.text and hasattr(response, 'data') and response.data:
-                            # This text accompanies audio, so it's a transcription of what's being spoken
-                            print(f"[{self.ucid}] 🤖 Assistant: {response.text}")
-                            yield {
-                                "type": "transcript",
-                                "role": "assistant",
-                                "text": response.text
-                            }
+                        warnings.simplefilter("ignore")
+                        # Temporarily redirect stderr to suppress SDK warnings
+                        old_stderr = sys.stderr
+                        sys.stderr = io.StringIO()
+                        try:
+                            if hasattr(response, 'text') and response.text and hasattr(response, 'data') and response.data:
+                                # This text accompanies audio, so it's a transcription of what's being spoken
+                                print(f"[{self.ucid}] 🤖 Assistant: {response.text}")
+                                yield {
+                                    "type": "transcript",
+                                    "role": "assistant",
+                                    "text": response.text
+                                }
+                        finally:
+                            sys.stderr = old_stderr
                     
                     # Handle audio data (silent - no logging unless first message)
                     if hasattr(response, 'data') and response.data:
