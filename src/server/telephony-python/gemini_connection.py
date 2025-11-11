@@ -27,7 +27,7 @@ def create_transfer_tool():
         function_declarations=[
             types.FunctionDeclaration(
                 name="transfer_call",
-                description="🚨🚨🚨 CRITICAL FUNCTION - Transfer call to Mahindra dealer. MANDATORY to call this function in two scenarios: (1) After collecting ALL 3 data points (Name + Car Model + Email) - use reason 'data_collected'. IMMEDIATELY after confirming the 3rd data point and saying the transfer message, you MUST call this function. DO NOT skip it! (2) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me') - use reason 'customer_request' and transfer immediately. This function MUST be called - not calling it means transfer will never happen!",
+                description="🚨🚨🚨 CRITICAL FUNCTION - Transfer call to Mahindra dealer. MANDATORY to call this function in two scenarios: (1) After collecting ALL 3 data points (Name + Car Model + Email) - use reason 'data_collected'. CRITICAL: You MUST FIRST speak the transfer message out loud (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.' in English, or equivalent in customer's language). ONLY AFTER you have finished speaking the complete transfer message, call this function. DO NOT call this function without speaking the message first - that is a FAILURE! (2) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me') - use reason 'customer_request' and transfer immediately (but still speak the transfer message first). This function MUST be called - not calling it means transfer will never happen!",
                 parameters=types.Schema(
                     type="OBJECT",
                     properties={
