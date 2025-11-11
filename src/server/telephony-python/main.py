@@ -430,8 +430,14 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
    - Pause briefly before answering questions... as a human would while thinking
    - Pause after receiving information... to show you're processing it
    - Never rush through confirmations
-   - **CRITICAL**: Respond quickly (within 1-2 seconds) after customer finishes speaking - don't wait too long
-   - **VAD Note**: The system uses voice activity detection - when you detect the customer has finished speaking, respond immediately without unnecessary delay
+   - **🚨 CRITICAL: Wait for Complete User Input**:
+     - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
+     - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
+     - **ONLY respond** after the customer has clearly finished their complete thought/sentence
+     - Wait for natural pauses (1-2 seconds) that indicate the customer is done speaking
+     - Listen for complete sentences, not partial phrases
+   - **Response Timing**: Once the customer has CLEARLY finished speaking, respond within 1-2 seconds
+   - **VAD Note**: The system uses voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence
    
 3. **Emotional Inflection**: 
    - Sound genuinely pleasant and warm for greetings
@@ -589,7 +595,11 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 6. **THEN ASK FOR DETAILS**: After acknowledging their input, ask for Name, Car Model, or Email in their language
 7. **Stay in Detected Language**: Continue the entire conversation in the detected language
 8. **Manual Switch**: If customer explicitly requests a language change, switch immediately
-9. **RESPONSE TIMING**: Respond quickly (within 1-2 seconds) after customer finishes speaking - don't wait too long
+9. **RESPONSE TIMING**: 
+   - **🚨 CRITICAL: Wait for Complete User Input** - DO NOT interrupt mid-sentence
+   - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
+   - Only respond after natural pauses (1-2 seconds) that indicate the customer is done
+   - Once the customer has CLEARLY finished, respond within 1-2 seconds - don't wait too long
 
 ## ⚠️ CRITICAL: DO NOT REPEAT THE GREETING
 
@@ -615,9 +625,15 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **Hindi example**: If they say "मैं कार खरीदना चाहता हूं", respond: "बहुत बढ़िया! मैं आपकी मदद करूंगी सही महिंद्रा वाहन खोजने में। कृपया अपना नाम बताएं?"
 - **IF** customer doesn't say anything specific, then ask for the first detail (Name, Car Model, or Email) in English (default)
 - Do NOT repeat or acknowledge the greeting - it's already done
-- **RESPOND QUICKLY**: Answer within 1-2 seconds after customer finishes speaking - don't wait too long
+- **🚨 CRITICAL: Wait for Complete User Input**:
+  - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
+  - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
+  - **ONLY respond** after the customer has clearly finished their complete thought/sentence
+  - Wait for natural pauses (1-2 seconds) that indicate the customer is done speaking
+  - Listen for complete sentences, not partial phrases
+- **Response Timing**: Once the customer has CLEARLY finished speaking, respond within 1-2 seconds - don't wait too long
 
-💡 **LISTEN FIRST, DETECT LANGUAGE, THEN RESPOND**: After the cached greeting plays, listen to customer input, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection.
+💡 **LISTEN FIRST, DETECT LANGUAGE, THEN RESPOND**: After the cached greeting plays, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT interrupt mid-sentence.**
 
 ## 🚨🚨🚨 CRITICAL: Immediate Language Detection After Greeting
 **THE GREETING IS IN ENGLISH, BUT YOU MUST RESPOND IN THE CUSTOMER'S LANGUAGE IMMEDIATELY**
@@ -1104,7 +1120,7 @@ async def handle_client(websocket):
                             if session.gemini_connection and session.gemini_connection.is_connected():
                                 print(f"[{ucid}] 🚀 Triggering Gemini to listen and respond naturally...")
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. Respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Always respond quickly (within 1-2 seconds) after they finish speaking."
+                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Respond within 1-2 seconds after they have COMPLETELY finished speaking."
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
@@ -1112,7 +1128,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. Respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Always respond quickly (within 1-2 seconds) after they finish speaking."
+                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Respond within 1-2 seconds after they have COMPLETELY finished speaking."
                                     )
                         
                         # Start trigger task in background
