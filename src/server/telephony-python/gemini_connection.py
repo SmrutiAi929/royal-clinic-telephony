@@ -124,16 +124,20 @@ class GeminiConnection:
                 audio={"data": audio_bytes, "mime_type": "audio/pcm"}
             )
             
-        except Exception as e:
-            # Don't log connection closed errors (expected when call ends)
-            import websockets.exceptions
-            if isinstance(e, websockets.exceptions.ConnectionClosed):
-                print(f"[{self.ucid}] 🔌 Gemini connection closed while sending audio")
-                self.connected = False
+        except websockets.exceptions.ConnectionClosed as e:
+            # Connection closed - normal when call ends
+            if e.code == 1000:
+                print(f"[{self.ucid}] 🔌 Gemini connection closed normally while sending audio")
+            elif e.code == 1011:
+                # Internal error - often happens after call ends, suppress noisy logging
+                pass  # Don't log - this is expected after call ends
             else:
-                print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
-                import traceback
-                traceback.print_exc()
+                print(f"[{self.ucid}] 🔌 Gemini connection closed while sending audio - Code: {e.code}")
+            self.connected = False
+        except Exception as e:
+            print(f"[{self.ucid}] ⚠️  Error sending audio to Gemini: {e}")
+            import traceback
+            traceback.print_exc()
     
     async def send_text(self, text: str):
         """
