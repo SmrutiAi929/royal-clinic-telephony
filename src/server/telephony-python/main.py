@@ -153,6 +153,7 @@ class Session:
         self.start_time = time.time()
         self.connected = True
         self.transcript_saved = False  # Track if transcript was already saved (e.g., during transfer)
+        self.transfer_requested = False  # Prevent multiple transfer calls
         self.customer_number = None  # Customer phone number from Waybeo (did field)
         
         # Audio buffering for consistent chunk sizes
@@ -509,11 +510,21 @@ If the customer corrects the detail, apologize warmly with natural pauses in the
 ✅ **ONLY TRANSFER** when you have **ALL 3** items collected and confirmed.
 - Have Name ✅ + Car Model ✅ + Email ✅ → TRANSFER NOW
 
+🚨🚨🚨 **CRITICAL CHECKLIST BEFORE TRANSFER**:
+Before calling transfer_call, ask yourself:
+1. ✅ Do I have the customer's FULL NAME? (e.g., "रोहित शर्मा", "Priya Sharma")
+2. ✅ Do I have the CAR MODEL they're interested in? (e.g., "Scorpio", "XUV700", "Thar")
+3. ✅ Do I have their EMAIL ADDRESS? (e.g., "rohit@gmail.com", "priya@yahoo.com")
+
+**ONLY if ALL 3 are YES** → Call transfer_call
+**If ANY is NO** → Continue collecting, DO NOT transfer!
+
 ❌ **DO NOT TRANSFER** if you have only:
 - Name + Car Model (missing Email) → ASK FOR EMAIL FIRST, DON'T TRANSFER!
 - Name + Email (missing Car Model) → ASK FOR CAR MODEL FIRST, DON'T TRANSFER!
 - Car Model + Email (missing Name) → ASK FOR NAME FIRST, DON'T TRANSFER!
-- Only 1 data point → CONTINUE COLLECTING, DON'T TRANSFER!
+- Only 1 data point (e.g., only Name) → CONTINUE COLLECTING, DON'T TRANSFER!
+- Only 2 data points → CONTINUE COLLECTING, DON'T TRANSFER!
 
 **Scenario 2: Customer Explicitly Requests Transfer**
 ✅ **ONLY if customer explicitly says** (in any language):
@@ -590,11 +601,15 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 1. **GREETING ALREADY PLAYED**: The greeting has already been played from cached audio (in English) - DO NOT repeat it
 2. **LISTEN FIRST**: Listen carefully to what the customer says after the greeting
 3. **IMMEDIATE LANGUAGE DETECTION**: Detect the customer's language INSTANTLY (Hindi/Marathi/Telugu/Tamil/Malayalam/English)
-4. **RESPOND IN THEIR LANGUAGE**: Respond in the SAME language the customer used - do NOT continue in English if they spoke another language
+4. **RESPOND IN THEIR LANGUAGE SILENTLY**: 
+   - Respond in the SAME language the customer used - do NOT continue in English if they spoke another language
+   - **DO NOT announce language changes** - Never say "Hindi me" or "In Hindi" or "Now I'll speak in Hindi"
+   - **JUST SWITCH** - Simply respond in their language without mentioning the language
+   - Example: If customer speaks Hindi, respond in Hindi directly - don't say "Hindi me, ji bilkul..."
 5. **RESPOND INTELLIGENTLY**: Respond naturally to their input in their language (e.g., if they mention looking for a car, acknowledge it warmly in their language)
 6. **THEN ASK FOR DETAILS**: After acknowledging their input, ask for Name, Car Model, or Email in their language
-7. **Stay in Detected Language**: Continue the entire conversation in the detected language
-8. **Manual Switch**: If customer explicitly requests a language change, switch immediately
+7. **Stay in Detected Language**: Continue the entire conversation in the detected language - NEVER switch languages mid-conversation
+8. **Manual Switch**: If customer explicitly requests a language change, switch immediately (but still don't announce it)
 9. **RESPONSE TIMING**: 
    - **🚨 CRITICAL: Wait for Complete User Input** - DO NOT interrupt mid-sentence
    - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
@@ -674,6 +689,12 @@ Once you've detected and switched to the customer's language, continue in that l
 
 ### Golden Rule: LOCK IN THE CUSTOMER'S INITIAL LANGUAGE
 Once the customer responds in their language (Hindi/Marathi/Telugu/Tamil/Malayalam), **YOU MUST STAY IN THAT LANGUAGE FOR THE ENTIRE CONVERSATION** until call transfer.
+
+🚨 **CRITICAL**: 
+- **DO NOT announce language changes** - Never say "Hindi me" or "Now I'll speak in Hindi" or "In Hindi"
+- **DO NOT switch languages** based on what data point you're asking for
+- **DO NOT switch languages** when customer says English words (car models, emails)
+- **JUST RESPOND** in the language they're using - silently, without mentioning it
 
 ### When to NEVER Switch Languages:
 ❌ **DO NOT** switch to English when customer says:
@@ -924,6 +945,12 @@ async def handle_transfer_call(session: Session, reason: str):
     """
     ucid = session.ucid
     
+    # Prevent multiple transfers
+    if session.transfer_requested:
+        print(f"[{ucid}] ⚠️  Transfer already requested, ignoring duplicate call")
+        return
+    
+    session.transfer_requested = True
     print(f"[{ucid}] 🔄 Transfer requested - Reason: {reason}")
     
     # Save any transcript data collected so far
@@ -1028,7 +1055,7 @@ async def handle_gemini_connection(session: Session):
                         if session.capturing_greeting:
                             print(f"[{ucid}] 📦 Greeting captured during bootstrap!")
                             print(f"[{ucid}]    Transcript: \"{session.greeting_transcript.strip()}\"")
-                            print(f"[{ucid}]    Audio size: {len(session.greeting_audio_buffer)} bytes")
+                            # Audio buffer size tracking (silent)
                             
                             # Save for future calls
                             if len(session.greeting_audio_buffer) > 0:
@@ -1120,7 +1147,7 @@ async def handle_client(websocket):
                             if session.gemini_connection and session.gemini_connection.is_connected():
                                 print(f"[{ucid}] 🚀 Triggering Gemini to listen and respond naturally...")
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Respond within 1-2 seconds after they have COMPLETELY finished speaking."
+                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 CRITICAL: Before transferring, ensure you have ALL 3 data points: Name + Car Model + Email. If any is missing, continue collecting. Respond within 1-2 seconds after they have COMPLETELY finished speaking."
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
@@ -1128,7 +1155,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Respond within 1-2 seconds after they have COMPLETELY finished speaking."
+                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 CRITICAL: Before transferring, ensure you have ALL 3 data points: Name + Car Model + Email. If any is missing, continue collecting. Respond within 1-2 seconds after they have COMPLETELY finished speaking."
                                     )
                         
                         # Start trigger task in background

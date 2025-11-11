@@ -5,11 +5,19 @@ Handles WebSocket connection using google-genai SDK v1.46.0
 import asyncio
 import json
 import base64
+import warnings
+import logging
 from typing import Dict, Any, Optional
 from google import genai
 from google.genai import types
 
 from config import Config
+
+# Suppress SDK warnings about non-text parts in responses (expected for audio responses)
+warnings.filterwarnings("ignore", message=".*non-text parts.*")
+warnings.filterwarnings("ignore", message=".*non-data parts.*")
+# Suppress google-genai SDK verbose warnings
+logging.getLogger("google.genai").setLevel(logging.ERROR)
 
 
 # Transfer tool definition in Gemini format  
@@ -107,15 +115,7 @@ class GeminiConnection:
             # Decode base64 to bytes
             audio_bytes = base64.b64decode(audio_base64)
             
-            # Debug: Log first few chunks being sent
-            if not hasattr(self, '_send_count'):
-                self._send_count = 0
-            self._send_count += 1
-            
-            if self._send_count <= 3:
-                print(f"[{self.ucid}] 📤 Sending audio chunk #{self._send_count}:")
-                print(f"[{self.ucid}]    Bytes: {len(audio_bytes)}")
-                print(f"[{self.ucid}]    Expected samples: {len(audio_bytes) // 2} (PCM16)")
+            # Audio sending (silent - no verbose logging)
             
             # Send using send_realtime_input - official API method
             # Format: {"data": bytes, "mime_type": "audio/pcm"}
@@ -175,32 +175,6 @@ class GeminiConnection:
                 async for response in turn:
                     message_count += 1
                     
-                    # DEBUG: Show actual response structure for first few messages
-                    if message_count <= 5:
-                        print(f"[{self.ucid}] 🔍 Response #{message_count} structure:")
-                        attrs = [attr for attr in dir(response) if not attr.startswith('_')]
-                        print(f"[{self.ucid}]    Available attributes: {attrs}")
-                        
-                        # Check specific fields
-                        has_data = hasattr(response, 'data') and response.data
-                        has_text = hasattr(response, 'text') and response.text
-                        has_thought = hasattr(response, 'thought') and response.thought
-                        has_server_content = hasattr(response, 'server_content') and response.server_content
-                        
-                        print(f"[{self.ucid}]    data: {has_data}")
-                        print(f"[{self.ucid}]    text: {has_text}")
-                        print(f"[{self.ucid}]    thought: {has_thought}")
-                        print(f"[{self.ucid}]    server_content: {has_server_content}")
-                        
-                        if has_text:
-                            print(f"[{self.ucid}]    text content (first 100 chars): {str(response.text)[:100]}")
-                        if has_thought:
-                            print(f"[{self.ucid}]    thought content (first 100 chars): {str(response.thought)[:100]}")
-                        
-                        if has_server_content:
-                            sc_attrs = [attr for attr in dir(response.server_content) if not attr.startswith('_')]
-                            print(f"[{self.ucid}]    server_content attributes: {sc_attrs}")
-                    
                     # Try multiple methods to extract transcription
                     
                     # Method 1: Check server_content for transcriptions
@@ -231,14 +205,18 @@ class GeminiConnection:
                     
                     # Method 2: Use response.text (if no audio data, this might be assistant's spoken text)
                     # Only use this if there IS audio data accompanying it (means it was spoken)
-                    if hasattr(response, 'text') and response.text and hasattr(response, 'data') and response.data:
-                        # This text accompanies audio, so it's a transcription of what's being spoken
-                        print(f"[{self.ucid}] 🤖 Assistant: {response.text}")
-                        yield {
-                            "type": "transcript",
-                            "role": "assistant",
-                            "text": response.text
-                        }
+                    # Suppress SDK warnings about non-text parts - this is expected for audio responses
+                    import warnings
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings("ignore", message=".*non-text parts.*")
+                        if hasattr(response, 'text') and response.text and hasattr(response, 'data') and response.data:
+                            # This text accompanies audio, so it's a transcription of what's being spoken
+                            print(f"[{self.ucid}] 🤖 Assistant: {response.text}")
+                            yield {
+                                "type": "transcript",
+                                "role": "assistant",
+                                "text": response.text
+                            }
                     
                     # Handle audio data (silent - no logging unless first message)
                     if hasattr(response, 'data') and response.data:
