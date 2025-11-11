@@ -454,7 +454,7 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
      - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
-     - Wait for natural pauses (0.5-1 second) that indicate the customer is done speaking
+     - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
      - Listen for complete sentences, not partial phrases
    - **Response Timing**: Once the customer has CLEARLY finished speaking, respond IMMEDIATELY (as fast as possible, within 0.3-0.5 second) - minimize delay, be responsive
    - **VAD Note**: The system uses voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence
@@ -726,7 +726,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
   - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
-  - Wait for natural pauses (0.5-1 second) that indicate the customer is done speaking
+  - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
 - **Response Timing**: Once the customer has CLEARLY finished speaking, respond IMMEDIATELY (as fast as possible, within 0.3-0.5 second) - minimize delay, be responsive
 
