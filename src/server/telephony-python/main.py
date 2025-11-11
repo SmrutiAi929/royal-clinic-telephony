@@ -5,7 +5,7 @@ High-quality audio processing for VoiceAgent
 This service provides the same functionality as the TypeScript version
 but uses librosa for superior audio quality.
 
-Port: 8081 (runs parallel to TypeScript on 8080)
+Port: 8080 (production) or 8081 (testing)
 """
 import asyncio
 import websockets
@@ -1319,7 +1319,7 @@ async def main():
     """Main entry point"""
     print("\n🐍 Starting Python Telephony Service with librosa...")
     
-    # Different WebSocket path for hybrid testing (port 8081)
+    # WebSocket path: /ws for production (port 8080), /wsNew1 for testing (port 8081)
     ws_path = "/wsNew1" if Config.PORT == 8081 else "/ws"
     print(f"🚀 WebSocket server starting on ws://{Config.HOST}:{Config.PORT}{ws_path}\n")
     

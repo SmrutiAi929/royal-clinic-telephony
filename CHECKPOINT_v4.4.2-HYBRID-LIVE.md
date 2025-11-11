@@ -3,8 +3,8 @@
 **Date**: November 11, 2025  
 **Status**: ✅ **READY FOR LIVE DEPLOYMENT**  
 **Branch**: `v4.4.2-hybrid-greeting`  
-**Commit**: `2a79e1e`  
-**Port**: 8081 (Hybrid Agent)
+**Commit**: `9f5c139`  
+**Port**: 8080 (Production - Live Release)
 
 ---
 
@@ -68,7 +68,7 @@ This is the **Hybrid-Live** release that combines:
 ### **Model Configuration**
 - **Gemini Model**: `gemini-2.5-flash-preview-native-audio-09-2025`
 - **API**: Gemini Live API (native audio support)
-- **Port**: 8081 (parallel to stable 8080)
+- **Port**: 8080 (Production - Live Release)
 
 ### **Audio Processing**
 - **Greeting format**: 24kHz, 16-bit mono PCM
@@ -127,30 +127,36 @@ git pull origin v4.4.2-hybrid-greeting
 ls -lh data/cached_audio/greeting_english.pcm
 # Should show: 48KB-240KB file
 
-# Stop old process (if running)
-fuser -k 8081/tcp 2>/dev/null || pkill -9 -f "8081" || true
+# Stop old process on port 8080 (if running)
+fuser -k 8080/tcp 2>/dev/null || pkill -9 -f "PYTHON_PORT=8080" || pkill -9 -f "8080" || true
 sleep 2
 
-# Start hybrid agent
+# Verify port 8080 is free
+ss -tulpn | grep :8080 || echo "Port 8080 is free"
+
+# Start hybrid agent on production port 8080
 source venv/bin/activate
-PYTHONUNBUFFERED=1 PYTHON_PORT=8081 nohup python3 \
+PYTHONUNBUFFERED=1 PYTHON_PORT=8080 nohup python3 \
   src/server/telephony-python/main.py \
-  > logs/python-telephony-8081.log 2>&1 &
+  > logs/python-telephony-8080.log 2>&1 &
 
 echo "PID: $!"
 
+# Wait for startup
+sleep 3
+
 # Watch logs
-tail -f logs/python-telephony-8081.log
+tail -f logs/python-telephony-8080.log
 ```
 
 ### **Expected Startup Logs:**
 ```
 🐍 Python Telephony Service Configuration - v4.4.2
 ════════════════════════════════════════════════════════════
-🌐 Server: ws://0.0.0.0:8081/wsNew1
+🌐 Server: ws://0.0.0.0:8080/ws
 🤖 Voice API: Gemini Live API
 ✅ Cached greeting found: greeting_english.pcm
-🚀 WebSocket server starting on ws://0.0.0.0:8081/wsNew1
+🚀 WebSocket server starting on ws://0.0.0.0:8080/ws
 ```
 
 ---
@@ -192,18 +198,24 @@ tail -f logs/python-telephony-8081.log
 
 ## 🔄 Rollback Plan
 
-If issues occur, rollback to stable release:
+If issues occur, rollback to previous stable release:
 
 ```bash
-# Stop hybrid agent
-fuser -k 8081/tcp 2>/dev/null || pkill -9 -f "8081" || true
+# Stop hybrid agent on port 8080
+fuser -k 8080/tcp 2>/dev/null || pkill -9 -f "PYTHON_PORT=8080" || true
+sleep 2
 
 # Switch to stable branch
 git checkout v4.4.1-customer-number
 git pull origin v4.4.1-customer-number
 
 # Restart stable agent on port 8080
-# (Follow stable release deployment instructions)
+source venv/bin/activate
+PYTHONUNBUFFERED=1 PYTHON_PORT=8080 nohup python3 \
+  src/server/telephony-python/main.py \
+  > logs/python-telephony-8080.log 2>&1 &
+
+echo "PID: $!"
 ```
 
 ---
@@ -247,6 +259,7 @@ git pull origin v4.4.1-customer-number
 ---
 
 **Last Updated**: November 11, 2025  
-**Commit**: `2a79e1e`  
-**Branch**: `v4.4.2-hybrid-greeting`
+**Commit**: `9f5c139`  
+**Branch**: `v4.4.2-hybrid-greeting`  
+**Port**: 8080 (Production)
 

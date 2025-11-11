@@ -13,7 +13,7 @@ class Config:
     
     # Server Configuration
     HOST = os.getenv('HOST', '0.0.0.0')
-    PORT = int(os.getenv('PYTHON_PORT', 8081))
+    PORT = int(os.getenv('PYTHON_PORT', 8080))  # Default to production port 8080
     
     # Voice API Configuration
     # Using Gemini Live API for v4.4.0
@@ -61,9 +61,9 @@ class Config:
     def print_config(cls):
         """Print configuration (for debugging)"""
         print("=" * 60)
-        print("🐍 Python Telephony Service Configuration - v4.4.0")
+        print("🐍 Python Telephony Service Configuration - v4.4.2")
         print("=" * 60)
-        # Different WebSocket path for hybrid testing (port 8081)
+        # WebSocket path: /ws for production (port 8080), /wsNew1 for testing (port 8081)
         ws_path = "/wsNew1" if cls.PORT == 8081 else "/ws"
         print(f"🌐 Server: ws://{cls.HOST}:{cls.PORT}{ws_path}")
         print(f"🤖 Voice API: Gemini Live API")
