@@ -1,247 +1,160 @@
-# Branch Strategy - VoiceAgent Releases
+# Branch Strategy: v4.4.2 Hybrid Release
 
-**Updated**: October 17, 2025
+**Date**: November 11, 2025  
+**Status**: ✅ Active
 
 ---
 
-## 📋 Active Branches
+## 🌿 Branch Overview
 
-### 🟢 `v4.3.3-live` - Production Stable
+### **Two Separate Branches:**
 
-**Status**: ✅ **STABLE** - Production Ready  
-**Use**: Production deployments
+1. **`v4.4.2-hybrid-greeting`** = **Testing/Development Branch**
+   - Default Port: `8081`
+   - Use Case: Testing new features, development, parallel testing
+   - WebSocket Path: `/wsNew1`
 
-**Features:**
-- ✅ Working call transfer (Waybeo API)
-- ✅ Multilingual support (6 languages)
-- ✅ Webhook delivery (SingleInterface + Waybeo)
-- ✅ Simple resampling (fast, reliable)
+2. **`v4.4.2-hybrid-live`** = **Production/Live Branch**
+   - Default Port: `8080`
+   - Use Case: Live production deployment
+   - WebSocket Path: `/ws`
 
-**Audio Quality:**
-- Basic resampling (linear interpolation)
-- Some white noise present
-- Fast and reliable
+---
 
-**Deploy:**
+## 📋 Branch Details
+
+### **Branch: `v4.4.2-hybrid-greeting`** (Testing)
+
+**Purpose**: Development and testing branch
+
+**Configuration**:
+- Default Port: `8081`
+- WebSocket Path: `/wsNew1`
+- Default Log: `logs/python-telephony-8081.log`
+
+**Usage**:
 ```bash
-git checkout v4.3.3-live
-git pull origin v4.3.3-live
-npm install && npm run build
-pm2 restart voiceagent-telephony
+# Checkout testing branch
+git checkout v4.4.2-hybrid-greeting
+git pull origin v4.4.2-hybrid-greeting
+
+# Start on port 8081 (default, no PYTHON_PORT needed)
+PYTHONUNBUFFERED=1 nohup python3 \
+  src/server/telephony-python/main.py \
+  > logs/python-telephony-8081.log 2>&1 &
 ```
+
+**When to Use**:
+- ✅ Testing new features
+- ✅ Development work
+- ✅ Parallel testing without affecting production
+- ✅ Experimenting with changes
 
 ---
 
-### 🟢 `v4.3.0-webhook-updates` - Current Working
+### **Branch: `v4.4.2-hybrid-live`** (Production)
 
-**Status**: ✅ **STABLE** - Current Production  
-**Use**: Current production deployment with improved audio
+**Purpose**: Stable production branch
 
-**Features:**
-- ✅ Working call transfer (Waybeo API)
-- ✅ Multilingual support (6 languages)
-- ✅ Webhook delivery (SingleInterface + Waybeo)
-- ✅ High-quality resampling (libsamplerate)
-- ✅ Click prevention (2ms fade)
-- ✅ Fallback audio processing (~60-70% noise reduction)
+**Configuration**:
+- Default Port: `8080`
+- WebSocket Path: `/ws`
+- Default Log: `logs/python-telephony-8080.log`
 
-**Audio Quality:**
-- High-quality libsamplerate resampling
-- Gentle averaging filter
-- Click/pop elimination
-- **~60-70% noise reduction** (no AI, but significantly better than v4.3.3-live)
-
-**Deploy:**
+**Usage**:
 ```bash
-git checkout v4.3.0-webhook-updates
-git pull origin v4.3.0-webhook-updates
-npm install && npm run build
-pm2 restart voiceagent-telephony
+# Checkout production branch
+git checkout v4.4.2-hybrid-live
+git pull origin v4.4.2-hybrid-live
+
+# Start on port 8080 (default, no PYTHON_PORT needed)
+PYTHONUNBUFFERED=1 nohup python3 \
+  src/server/telephony-python/main.py \
+  > logs/python-telephony-8080.log 2>&1 &
 ```
 
-**Logs Show:**
-```
-⚠️ [AUDIO] RNNoise not available, using basic audio processing
-✅ Audio processing initialized
-```
-This is NORMAL and EXPECTED - fallback mode is working correctly.
+**When to Use**:
+- ✅ Live production deployment
+- ✅ Stable release
+- ✅ Production calls
 
 ---
 
-### ❌ `v4.3.4-rnnoise-compiled` - Experimental (FAILED)
+## 🔄 Workflow
 
-**Status**: ❌ **DEPRECATED** - ES Module Issues  
-**Use**: Do not use - kept for reference only
-
-**Why It Failed:**
-- ❌ ES module/CommonJS conflict in Node.js/PM2
-- ❌ RNNoise requires ES modules (`import.meta`)
-- ❌ Cannot load ES modules without breaking Next.js
-- ❌ Dynamic `import()` fails in ts-node CommonJS mode
-- ❌ No viable solution without major infrastructure rewrite
-
-**Attempted Solution:**
-- TypeScript → JavaScript compilation with ES modules
-- Compiled successfully but Node.js/PM2 couldn't run the output
-- Would require `"type": "module"` in package.json (breaks other components)
-
-**Lessons Learned:**
-- RNNoise (Jitsi WASM) is incompatible with current CommonJS infrastructure
-- The 60-70% noise reduction from libsamplerate is sufficient
-- Extra 25-30% from RNNoise not worth the complexity
-
-**Recommendation:** Use `v4.3.0-webhook-updates` instead
-
----
-
-## 📊 Branch Comparison
-
-| Feature | v4.3.3-live | v4.3.0-webhook-updates | v4.3.4-rnnoise-compiled |
-|---------|-------------|------------------------|-------------------------|
-| **Status** | 🟢 Stable | 🟢 **Stable (RECOMMENDED)** | ❌ **Failed** |
-| **Call Transfer** | ✅ | ✅ | ❌ Not deployed |
-| **Webhooks** | ✅ | ✅ | ❌ Not deployed |
-| **Multilingual** | ✅ | ✅ | ❌ Not deployed |
-| **Resampling** | Simple | High-quality | ❌ ES module issues |
-| **RNNoise AI** | ❌ | ❌ (fallback) | ❌ Incompatible |
-| **Noise Reduction** | ~0-20% | **~60-70%** | N/A |
-| **Click Prevention** | ❌ | ✅ | N/A |
-| **Audio Quality** | Basic | **Good** ⭐ | N/A |
-| **Deployment** | Standard | **Standard** | Failed |
-| **Risk Level** | Low | **Low** | N/A |
-
----
-
-## 🎯 Recommended Usage
-
-### ⭐ For Production (RECOMMENDED):
-→ **Use `v4.3.0-webhook-updates`**
-- ✅ Stable and tested
-- ✅ Good audio quality (~60-70% noise reduction)
-- ✅ High-quality resampling (libsamplerate)
-- ✅ Click prevention
-- ✅ Call transfer working
-- ✅ Multilingual (6 languages)
-- ✅ Standard deployment
-
-**This is the current production version on GCP VM.**
-
-### For Fallback (If Needed):
-→ **Use `v4.3.3-live`**
-- Known stable baseline
-- Simple resampling (basic quality)
-- Fast and reliable
-- Quick rollback option
-
-### ❌ RNNoise Experiment:
-→ **`v4.3.4-rnnoise-compiled`** - FAILED
-- Do not use
-- ES module/CommonJS incompatibility
-- Kept for reference only
-
----
-
-## ✅ Current Production Status
+### **Development Flow:**
 
 ```
-Production (GCP VM) → v4.3.0-webhook-updates
-                       ↓
-                   STABLE & WORKING ✅
-                       ↓
-              60-70% noise reduction
-              High-quality audio
-              All features working
+1. Work on v4.4.2-hybrid-greeting (testing branch)
+   ↓
+2. Test features on port 8081
+   ↓
+3. When stable, merge to v4.4.2-hybrid-live
+   ↓
+4. Deploy v4.4.2-hybrid-live to port 8080 (production)
 ```
 
-### RNNoise Experiment Result:
-```
-v4.3.4-rnnoise-compiled → FAILED ❌
-                           ↓
-                  ES module incompatibility
-                           ↓
-                  Staying on v4.3.0-webhook-updates
-```
+### **Merging Testing → Production:**
 
-**Conclusion:** The current `v4.3.0-webhook-updates` version provides excellent audio quality with 60-70% noise reduction. The additional 25-30% from RNNoise is not achievable without major infrastructure changes.
-
----
-
-## 📚 Documentation
-
-### v4.3.3-live:
-- `RELEASE_NOTES_v4.3.3.md`
-- `DEPLOYMENT_GUIDE_v4.3.3.md`
-
-### v4.3.0-webhook-updates:
-- `DEPLOY_RNNOISE_WORKING.md`
-- `RNNOISE_JITSI_INTEGRATION.md`
-
-### v4.3.4-rnnoise-compiled:
-- `RNNOISE_COMPILED_EXPERIMENTAL.md` ⭐
-
----
-
-## 🎯 Decision Guide
-
-**Choose based on your priority:**
-
-### Priority: Stability
-→ `v4.3.0-webhook-updates`
-- Proven stable
-- Good audio quality
-- Standard deployment
-
-### Priority: Best Audio Quality
-→ Test `v4.3.4-rnnoise-compiled`
-- 95% noise reduction
-- Requires compilation
-- Needs thorough testing
-
-### Priority: Simplicity
-→ `v4.3.3-live`
-- Simplest setup
-- Fast and reliable
-- Basic audio quality
-
----
-
-## 🔧 Quick Commands
-
-### Check Current Branch:
 ```bash
-cd /opt/voiceagent
-git branch
-git log --oneline -1
+# Switch to production branch
+git checkout v4.4.2-hybrid-live
+
+# Merge testing branch into production
+git merge v4.4.2-hybrid-greeting
+
+# Push production branch
+git push origin v4.4.2-hybrid-live
 ```
 
-### Switch Branches:
+---
+
+## 📊 Comparison Table
+
+| Feature | `v4.4.2-hybrid-greeting` | `v4.4.2-hybrid-live` |
+|---------|-------------------------|---------------------|
+| **Purpose** | Testing/Development | Production/Live |
+| **Default Port** | 8081 | 8080 |
+| **WebSocket Path** | `/wsNew1` | `/ws` |
+| **Log File** | `python-telephony-8081.log` | `python-telephony-8080.log` |
+| **Use Case** | New features, testing | Stable production |
+| **Risk Level** | Low (testing) | High (production) |
+
+---
+
+## ✅ Quick Reference
+
+### **For Testing (Port 8081):**
 ```bash
-# To stable working version
-git checkout v4.3.0-webhook-updates
-git pull origin v4.3.0-webhook-updates
+git checkout v4.4.2-hybrid-greeting
+PYTHONUNBUFFERED=1 nohup python3 src/server/telephony-python/main.py > logs/python-telephony-8081.log 2>&1 &
+```
 
-# To experimental RNNoise
-git checkout v4.3.4-rnnoise-compiled
-git pull origin v4.3.4-rnnoise-compiled
-
-# To production stable
-git checkout v4.3.3-live
-git pull origin v4.3.3-live
+### **For Production (Port 8080):**
+```bash
+git checkout v4.4.2-hybrid-live
+PYTHONUNBUFFERED=1 nohup python3 src/server/telephony-python/main.py > logs/python-telephony-8080.log 2>&1 &
 ```
 
 ---
 
-## 📞 Support
+## 🎯 Benefits of This Strategy
 
-**For production issues:**
-- Use `v4.3.3-live` or `v4.3.0-webhook-updates`
-- Check PM2 logs: `pm2 logs voiceagent-telephony`
-
-**For RNNoise testing:**
-- See `RNNOISE_COMPILED_EXPERIMENTAL.md`
-- Test on separate environment first
+1. **Clear Separation**: Testing and production are clearly separated
+2. **No Confusion**: Each branch has its own default port
+3. **Safe Testing**: Can test on 8081 without affecting production 8080
+4. **Easy Deployment**: Production branch is always ready for deployment
+5. **Version Control**: Can track what's in production vs testing
 
 ---
 
-**Stay on stable branches for production!** 🚀
+## 📝 Notes
 
+- **Port Override**: Both branches can still override port using `PYTHON_PORT` env var
+- **Same Codebase**: Both branches share the same codebase initially
+- **Divergence**: As features are added to testing branch, they diverge until merged
+- **Production Stability**: Production branch should only receive tested, stable changes
+
+---
+
+**Last Updated**: November 11, 2025
