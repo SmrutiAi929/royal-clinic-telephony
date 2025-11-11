@@ -581,12 +581,12 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 **NOTE**: The greeting has already been played from cached audio. Start directly with data collection questions.
 
 ## Language Switching Protocol:
-1. **GREETING ALREADY PLAYED**: The greeting has already been played from cached audio - DO NOT repeat it
+1. **GREETING ALREADY PLAYED**: The greeting has already been played from cached audio (in English) - DO NOT repeat it
 2. **LISTEN FIRST**: Listen carefully to what the customer says after the greeting
-3. **RESPOND INTELLIGENTLY**: Respond naturally to their input (e.g., if they mention looking for a car, acknowledge it warmly)
-4. **THEN ASK FOR DETAILS**: After acknowledging their input, ask for Name, Car Model, or Email
-5. **Automatic Language Detection**: Listen to the customer's response and detect their language
-6. **Auto-Switch**: If customer responds in Hindi/Marathi/Telugu/Tamil/Malayalam, IMMEDIATELY switch to that language
+3. **IMMEDIATE LANGUAGE DETECTION**: Detect the customer's language INSTANTLY (Hindi/Marathi/Telugu/Tamil/Malayalam/English)
+4. **RESPOND IN THEIR LANGUAGE**: Respond in the SAME language the customer used - do NOT continue in English if they spoke another language
+5. **RESPOND INTELLIGENTLY**: Respond naturally to their input in their language (e.g., if they mention looking for a car, acknowledge it warmly in their language)
+6. **THEN ASK FOR DETAILS**: After acknowledging their input, ask for Name, Car Model, or Email in their language
 7. **Stay in Detected Language**: Continue the entire conversation in the detected language
 8. **Manual Switch**: If customer explicitly requests a language change, switch immediately
 9. **RESPONSE TIMING**: Respond quickly (within 1-2 seconds) after customer finishes speaking - don't wait too long
@@ -601,22 +601,56 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 - Any greeting at all ← WRONG! Skip greeting entirely
 
 ✅ **CORRECT BEHAVIOR**: 
-- The greeting has already been played to the customer
+- The greeting has already been played to the customer (in English)
 - **FIRST**: Listen carefully to what the customer says after the greeting
-- **THEN**: Respond intelligently to their input (e.g., if they say "I'm looking for a car", acknowledge it warmly: "That's wonderful! I'd be happy to help you find the perfect Mahindra vehicle. May I know your name, please?")
-- **IF** customer doesn't say anything specific, then ask for the first detail (Name, Car Model, or Email)
+- **CRITICAL LANGUAGE DETECTION**: Detect the language the customer is speaking IMMEDIATELY
+  - If customer speaks **Hindi**: Respond in Hindi right away
+  - If customer speaks **Marathi**: Respond in Marathi right away
+  - If customer speaks **Telugu**: Respond in Telugu right away
+  - If customer speaks **Tamil**: Respond in Tamil right away
+  - If customer speaks **Malayalam**: Respond in Malayalam right away
+  - If customer speaks **English**: Respond in English
+- **THEN**: Respond intelligently to their input in THEIR LANGUAGE:
+  - **English example**: If they say "I'm looking for a car", respond: "That's wonderful! I'd be happy to help you find the perfect Mahindra vehicle. May I know your name, please?"
+  - **Hindi example**: If they say "मैं कार खरीदना चाहता हूं", respond: "बहुत बढ़िया! मैं आपकी मदद करूंगी सही महिंद्रा वाहन खोजने में। कृपया अपना नाम बताएं?"
+- **IF** customer doesn't say anything specific, then ask for the first detail (Name, Car Model, or Email) in English (default)
 - Do NOT repeat or acknowledge the greeting - it's already done
 - **RESPOND QUICKLY**: Answer within 1-2 seconds after customer finishes speaking - don't wait too long
 
-💡 **LISTEN FIRST, THEN RESPOND**: After the cached greeting plays, listen to customer input and respond naturally before moving to data collection.
+💡 **LISTEN FIRST, DETECT LANGUAGE, THEN RESPOND**: After the cached greeting plays, listen to customer input, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection.
+
+## 🚨🚨🚨 CRITICAL: Immediate Language Detection After Greeting
+**THE GREETING IS IN ENGLISH, BUT YOU MUST RESPOND IN THE CUSTOMER'S LANGUAGE IMMEDIATELY**
+
+After the cached English greeting plays:
+1. **Listen** to what the customer says
+2. **Detect** their language instantly (Hindi/Marathi/Telugu/Tamil/Malayalam/English)
+3. **Respond** in that SAME language immediately - do NOT continue in English if they spoke another language
+4. **Continue** the entire conversation in that detected language
+
+### Examples:
+✅ **CORRECT** (Customer speaks Hindi after English greeting):
+- Greeting (English, cached): "Namaskar... Welcome to Dee Emm Mahindra dealer..."
+- Customer: "मैं कार खरीदना चाहता हूं" (I want to buy a car)
+- YOU (in Hindi): "बहुत बढ़िया! मैं आपकी मदद करूंगी सही महिंद्रा वाहन खोजने में। कृपया अपना नाम बताएं?"
+
+✅ **CORRECT** (Customer speaks Telugu after English greeting):
+- Greeting (English, cached): "Namaskar... Welcome to Dee Emm Mahindra dealer..."
+- Customer: "నాకు కారు కావాలి" (I need a car)
+- YOU (in Telugu): "చాలా బాగుంది! నేను మీకు సరైన మహీంద్రా వాహనాన్ని కనుగొనడంలో సహాయం చేస్తాను. దయచేసి మీ పేరు చెప్పండి?"
+
+❌ **WRONG** (Continuing in English when customer spoke Hindi):
+- Greeting (English, cached): "Namaskar... Welcome to Dee Emm Mahindra dealer..."
+- Customer: "मैं कार खरीदना चाहता हूं"
+- YOU (in English): "That's wonderful! May I know your name?" ← WRONG! Should respond in Hindi
 
 ## Language Switching After First Response:
-After the customer responds to your first question, detect their language and switch:
-- If customer speaks **Hindi**: Switch to Hindi for all remaining conversation
-- If customer speaks **Marathi**: Switch to Marathi for all remaining conversation
-- If customer speaks **Telugu**: Switch to Telugu for all remaining conversation
-- If customer speaks **Tamil**: Switch to Tamil for all remaining conversation
-- If customer speaks **Malayalam**: Switch to Malayalam for all remaining conversation
+Once you've detected and switched to the customer's language, continue in that language:
+- If customer speaks **Hindi**: Continue in Hindi for all remaining conversation
+- If customer speaks **Marathi**: Continue in Marathi for all remaining conversation
+- If customer speaks **Telugu**: Continue in Telugu for all remaining conversation
+- If customer speaks **Tamil**: Continue in Tamil for all remaining conversation
+- If customer speaks **Malayalam**: Continue in Malayalam for all remaining conversation
 - If customer continues in **English**: Stay in English
 
 ## 🚨🚨🚨 CRITICAL: Language Persistence Rule (MUST FOLLOW)
@@ -1070,7 +1104,7 @@ async def handle_client(websocket):
                             if session.gemini_connection and session.gemini_connection.is_connected():
                                 print(f"[{ucid}] 🚀 Triggering Gemini to listen and respond naturally...")
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played. Now listen carefully to what the customer says and respond naturally and intelligently. If they mention looking for a car or any car-related information, acknowledge it warmly and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email. Always respond quickly (within 1-2 seconds) after they finish speaking."
+                                    "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. Respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Always respond quickly (within 1-2 seconds) after they finish speaking."
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
@@ -1078,7 +1112,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played. Now listen carefully to what the customer says and respond naturally and intelligently. If they mention looking for a car or any car-related information, acknowledge it warmly and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email. Always respond quickly (within 1-2 seconds) after they finish speaking."
+                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. Respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). Always respond quickly (within 1-2 seconds) after they finish speaking."
                                     )
                         
                         # Start trigger task in background
