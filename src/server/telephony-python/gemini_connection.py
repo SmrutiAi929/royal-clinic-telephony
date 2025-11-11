@@ -7,6 +7,7 @@ import json
 import base64
 import warnings
 import logging
+import websockets
 from typing import Dict, Any, Optional
 from google import genai
 from google.genai import types
@@ -250,10 +251,29 @@ class GeminiConnection:
                 # Turn complete - could clear audio buffer here for interruptions
                 # (like official example does)
                     
+        except websockets.exceptions.ConnectionClosed as e:
+            # Handle connection closure gracefully
+            # Code 1000 = normal closure, 1011 = internal error (often happens when call ends)
+            if e.code == 1000:
+                # Normal closure - no error
+                print(f"[{self.ucid}] 🔌 Gemini connection closed normally")
+            elif e.code == 1011:
+                # Internal error from Gemini (often happens after call ends) - suppress noisy logging
+                print(f"[{self.ucid}] 🔌 Gemini connection closed (internal error - likely after call end)")
+            else:
+                # Other closure codes - log with details
+                print(f"[{self.ucid}] 🔌 Gemini connection closed - Code: {e.code}, Reason: {e.reason}")
+            self.connected = False
         except Exception as e:
-            print(f"[{self.ucid}] ⚠️  Error receiving from Gemini: {e}")
-            import traceback
-            traceback.print_exc()
+            # Only log non-connection errors with full traceback
+            # ConnectionClosedError from websockets is expected when connection closes
+            if "ConnectionClosed" not in str(type(e).__name__):
+                print(f"[{self.ucid}] ⚠️  Error receiving from Gemini: {e}")
+                import traceback
+                traceback.print_exc()
+            else:
+                # Connection closed - normal, just mark as disconnected
+                print(f"[{self.ucid}] 🔌 Gemini connection closed")
             self.connected = False
 
     async def close(self):
