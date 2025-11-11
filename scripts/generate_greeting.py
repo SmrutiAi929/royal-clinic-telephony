@@ -79,13 +79,10 @@ async def generate_greeting():
             print("✅ Connected to Gemini")
             
             # Send text prompt to generate greeting
+            # Live API uses send_realtime_input for both text and audio
             print("📤 Sending greeting request...")
-            await session.send(
-                types.LiveRequest(
-                    prompt=types.Prompt(
-                        text="Say the greeting now."
-                    )
-                )
+            await session.send_realtime_input(
+                text="Say the greeting now."
             )
             
             # Collect audio chunks
@@ -97,29 +94,35 @@ async def generate_greeting():
             
             print("🎧 Receiving audio...")
             
-            async for response in session:
+            # Use session.receive() pattern (returns a turn that is async iterable)
+            turn = session.receive()
+            async for response in turn:
                 current_time = time.time()
                 
-                # Check for server_content
-                if hasattr(response, 'server_content'):
+                # Collect audio from response.data (raw PCM bytes)
+                if hasattr(response, 'data') and response.data:
+                    audio_bytes = response.data
+                    audio_chunks.append(audio_bytes)
+                    audio_received = True
+                    last_audio_time = current_time
+                    print(f"   📦 Received audio chunk: {len(audio_bytes)} bytes")
+                
+                # Collect transcript from server_content
+                if hasattr(response, 'server_content') and response.server_content:
                     content = response.server_content
-                    
-                    # Collect audio
-                    if hasattr(content, 'output_audio') and content.output_audio:
-                        audio_data = content.output_audio
-                        if hasattr(audio_data, 'data'):
-                            # Decode base64 audio
-                            audio_bytes = base64.b64decode(audio_data.data)
-                            audio_chunks.append(audio_bytes)
-                            audio_received = True
-                            last_audio_time = current_time
-                            print(f"   📦 Received audio chunk: {len(audio_bytes)} bytes")
                     
                     # Collect transcript
                     if hasattr(content, 'output_transcription') and content.output_transcription:
                         if hasattr(content.output_transcription, 'text'):
-                            transcript = content.output_transcription.text
-                            print(f"   📝 Transcript: {transcript}")
+                            transcript_text = content.output_transcription.text
+                            if transcript_text:
+                                transcript = transcript_text
+                                print(f"   📝 Transcript: {transcript}")
+                
+                # Also check response.text (might be transcription)
+                if hasattr(response, 'text') and response.text:
+                    transcript = response.text
+                    print(f"   📝 Transcript (from text): {transcript}")
                 
                 # Check timeout - if no audio for 2 seconds, consider complete
                 if audio_received and (current_time - last_audio_time) > 2.0:
