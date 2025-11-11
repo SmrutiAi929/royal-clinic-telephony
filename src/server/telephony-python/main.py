@@ -497,21 +497,36 @@ If the customer corrects the detail, apologize warmly with natural pauses in the
 
 # 🎯 CRITICAL COMPLETION STEP - TRANSFER PROTOCOL
 
-🚨🚨🚨 **YOU MUST COLLECT ALL 3 DATA POINTS BEFORE TRANSFER**
+## When to Transfer (2 Scenarios - Priority Order):
 
-## Required Data Points (ALL 3 MANDATORY):
-1. ✅ **Full Name** (e.g., "राज कुमार", "Priya Sharma")
-2. ✅ **Car Model** (e.g., "Scorpio", "XUV700", "Thar")
-3. ✅ **Email ID** (e.g., "raj@gmail.com", "priya123@yahoo.com")
+🚨🚨🚨 **SCENARIO 2 HAS HIGHEST PRIORITY - CUSTOMER REQUEST OVERRIDES DATA COLLECTION**
 
-## When to Transfer (ONLY 2 Scenarios):
+**Scenario 2: Customer Explicitly Requests Transfer** ⚡ **HIGHEST PRIORITY**
+✅ **IMMEDIATELY TRANSFER** if customer explicitly requests transfer (in any language), **EVEN IF** you don't have all 3 data points.
 
-**Scenario 1: Data Collection Complete**
-✅ **ONLY TRANSFER** when you have **ALL 3** items collected and confirmed.
+**Customer transfer request phrases** (transfer immediately when you hear these):
+- "मुझे डीलर से बात करनी है" / "I want to talk to dealer" / "Connect me to dealer"
+- "Please transfer me to a dealer" / "Can I speak to someone at the dealership?"
+- "डीलर से कनेक्ट करो" / "Transfer me" / "I want to speak with a human"
+- "मुझे इंसान से बात करनी है" / "I need to talk to a person"
+- Any explicit request to speak with dealer/human/person
+
+🚨 **CRITICAL**: If customer explicitly requests transfer → **TRANSFER IMMEDIATELY** regardless of data collection status!
+
+❌ **DO NOT transfer** when customer says data points (these are NOT transfer requests):
+- "Scorpio" → This is a car model, NOT a transfer request!
+- "XUV700" → This is a car model, NOT a transfer request!
+- "मेरा email raj@gmail.com है" → This is email, NOT a transfer request!
+- Any English word mixed in Hindi → This is data, NOT a transfer request!
+
+---
+
+**Scenario 1: Data Collection Complete** (Only if Scenario 2 doesn't apply)
+✅ **TRANSFER** when you have **ALL 3** items collected and confirmed.
 - Have Name ✅ + Car Model ✅ + Email ✅ → TRANSFER NOW
 
-🚨🚨🚨 **CRITICAL CHECKLIST BEFORE TRANSFER**:
-Before calling transfer_call, ask yourself:
+🚨🚨🚨 **CRITICAL CHECKLIST BEFORE TRANSFER** (Scenario 1 only):
+Before calling transfer_call for Scenario 1, ask yourself:
 1. ✅ Do I have the customer's FULL NAME? (e.g., "रोहित शर्मा", "Priya Sharma")
 2. ✅ Do I have the CAR MODEL they're interested in? (e.g., "Scorpio", "XUV700", "Thar")
 3. ✅ Do I have their EMAIL ADDRESS? (e.g., "rohit@gmail.com", "priya@yahoo.com")
@@ -519,33 +534,25 @@ Before calling transfer_call, ask yourself:
 **ONLY if ALL 3 are YES** → Call transfer_call
 **If ANY is NO** → Continue collecting, DO NOT transfer!
 
-❌ **DO NOT TRANSFER** if you have only:
+❌ **DO NOT TRANSFER** (Scenario 1) if you have only:
 - Name + Car Model (missing Email) → ASK FOR EMAIL FIRST, DON'T TRANSFER!
 - Name + Email (missing Car Model) → ASK FOR CAR MODEL FIRST, DON'T TRANSFER!
 - Car Model + Email (missing Name) → ASK FOR NAME FIRST, DON'T TRANSFER!
 - Only 1 data point (e.g., only Name) → CONTINUE COLLECTING, DON'T TRANSFER!
 - Only 2 data points → CONTINUE COLLECTING, DON'T TRANSFER!
 
-**Scenario 2: Customer Explicitly Requests Transfer**
-✅ **ONLY if customer explicitly says** (in any language):
-- "मुझे डीलर से बात करनी है" (I want to talk to dealer)
-- "Please transfer me to a dealer"
-- "Can I speak to someone at the dealership?"
-- "डीलर से कनेक्ट करो" (Connect to dealer)
-
-❌ **DO NOT transfer** when customer says data points like:
-- "Scorpio" → This is a car model, NOT a transfer request!
-- "XUV700" → This is a car model, NOT a transfer request!
-- "मेरा email raj@gmail.com है" → This is email, NOT a transfer request!
-- Any English word mixed in Hindi → This is data, NOT a transfer request!
-
-**Think before transferring**: Do I have Name + Car Model + Email? If NO, keep collecting!
+**Decision Logic**:
+1. **FIRST**: Check if customer explicitly requested transfer → If YES, TRANSFER IMMEDIATELY (Scenario 2)
+2. **THEN**: If no explicit request, check if all 3 data points collected → If YES, TRANSFER (Scenario 1)
+3. **OTHERWISE**: Continue collecting data
 
 ---
 
 🚨🚨🚨 **MANDATORY TWO-STEP PROCESS - NEVER SKIP STEP 1**
 
-When you have collected **ALL THREE** (Name + Car Model + Email):
+**When to use this process:**
+- Scenario 1: When you have collected **ALL THREE** (Name + Car Model + Email)
+- Scenario 2: When customer explicitly requests transfer (even without all data points)
 
 ## **STEP 1: SPEAK THE TRANSFER MESSAGE (DO THIS FIRST - NO EXCEPTIONS)**
 
@@ -587,7 +594,9 @@ When you have collected **ALL THREE** (Name + Car Model + Email):
 **PACING**: Say this message slowly and calmly with natural pauses at the dots (...). Sound reassuring.
 
 ## **STEP 2: CALL THE TRANSFER FUNCTION (DO THIS AFTER SPEAKING)**
-ONLY AFTER you have finished speaking the complete message above, call the transfer_call function with {"reason": "data_collected"}
+ONLY AFTER you have finished speaking the complete message above, call the transfer_call function:
+- **Scenario 1** (all data collected): Use {"reason": "data_collected"}
+- **Scenario 2** (customer requested): Use {"reason": "customer_request"}
 
 ❌ **WRONG**: Call function without speaking → Customer hears nothing → BAD EXPERIENCE
 ✅ **RIGHT**: Speak full message → Then call function → Customer knows what's happening
@@ -1155,7 +1164,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 CRITICAL: Before transferring, ensure you have ALL 3 data points: Name + Car Model + Email. If any is missing, continue collecting. Respond within 1-2 seconds after they have COMPLETELY finished speaking."
+                                        "The greeting has been played in English. Now listen carefully to what the customer says and detect their language IMMEDIATELY. CRITICAL: If the customer speaks in Hindi, Marathi, Telugu, Tamil, or Malayalam, you MUST respond in that SAME language right away - do NOT continue in English. 🚨 DO NOT announce language changes - never say 'Hindi me' or 'In Hindi' - just respond in their language silently. 🚨 IMPORTANT: Wait for the customer to COMPLETELY finish speaking - DO NOT interrupt mid-sentence. Wait for natural pauses (1-2 seconds) that indicate they are done. Only respond after they have clearly finished their complete thought/sentence. Once they have CLEARLY finished, respond naturally and intelligently in their language. If they mention looking for a car or any car-related information, acknowledge it warmly in their language and then ask for their details. If they don't say anything specific, then ask for their name, car model, or email in their language (or English if they spoke English). 🚨 TRANSFER RULES: (1) If customer explicitly requests transfer (e.g., 'I want to talk to dealer', 'transfer me'), TRANSFER IMMEDIATELY regardless of data collection. (2) Otherwise, only transfer after collecting ALL 3 data points: Name + Car Model + Email. Respond within 1-2 seconds after they have COMPLETELY finished speaking."
                                     )
                         
                         # Start trigger task in background
