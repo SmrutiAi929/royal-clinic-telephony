@@ -354,6 +354,7 @@ Improved response timing instructions and added faster recovery mechanisms throu
 | `50d22a0` | Response delay reduction + transfer verification | `src/server/telephony-python/main.py` |
 | `404a118` | Transfer message tracking | `src/server/telephony-python/main.py` |
 | `6edd79c` | Webhook timeout fixes | `src/services/webhookService.js` |
+| `a04aef7` | Customer number extraction logic fix | `src/services/webhookService.js` |
 
 ---
 
@@ -501,7 +502,7 @@ extractCustomerNumber(transcriptData) {
 - Check webhook payloads - `customer_number` should be correct
 
 ### **Commit**
-- `[TBD]` - fix: Fix customer number extraction logic to handle edge cases properly
+- `a04aef7` - fix: Fix customer number extraction logic to handle edge cases properly
 
 ---
 
