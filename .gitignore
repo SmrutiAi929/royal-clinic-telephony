@@ -43,3 +43,28 @@ todo.md
 # Call data files
 /data/
 
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+.venv
+
+# Logs
+logs/
+*.log
+nohup.out
+
+# Backup files
+*.bak
+*.backup
+*~
+
+# Server scripts (local deployment scripts)
+upVA.sh
+start-python-telephony.sh.backup
+
