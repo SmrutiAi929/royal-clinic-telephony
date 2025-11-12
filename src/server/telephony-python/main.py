@@ -191,6 +191,10 @@ class Session:
         self.greeting_audio_buffer = b''  # Buffer to accumulate greeting audio
         self.greeting_transcript = ""  # Track what Gemini says for verification
         
+        # Track recent assistant messages to verify transfer message was spoken
+        self.recent_assistant_messages = []  # Store last 3 assistant messages
+        self.last_assistant_message_time = None  # Timestamp of last assistant message
+        
         print(f"[{ucid}] 📞 New session created")
     
     def add_transcript(self, text: str, role: str = "user"):
@@ -454,10 +458,10 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
      - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
-     - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
+     - Wait for natural pauses (0.2-0.3 second) that indicate the customer is done speaking - respond IMMEDIATELY after this pause
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Once the customer has CLEARLY finished speaking, respond IMMEDIATELY (as fast as possible, within 0.3-0.5 second) - minimize delay, be responsive
-   - **VAD Note**: The system uses voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence
+   - **Response Timing**: Once the customer has CLEARLY finished speaking (after 0.2-0.3 second pause), respond IMMEDIATELY (within 0.2-0.3 second) - be extremely responsive, minimize ALL delay
+   - **VAD Note**: The system uses voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond IMMEDIATELY after they finish
    
 3. **Emotional Inflection**: 
    - Sound genuinely pleasant and warm for greetings
@@ -586,17 +590,21 @@ After you collect the 3rd data point (Name + Car Model + Email), you MUST follow
 
 **STEP 1**: Confirm the data point (e.g., "Thank you, I have all your details")
 
-**STEP 2**: **MANDATORY** - Say the COMPLETE transfer message in customer's language:
+**STEP 2**: **MANDATORY - SPEAK FIRST, FUNCTION CALL SECOND** - Say the COMPLETE transfer message in customer's language:
 - **English**: "Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on."
 - **Hindi**: "धन्यवाद सभी विवरण के लिए... मैं आपको आपके नजदीकी महिंद्रा डीलर से जोड़ती हूं... कृपया प्रतीक्षा करें।"
 - (See full list below for other languages)
 
-**STEP 3**: **ONLY AFTER** you have finished speaking the complete transfer message, call transfer_call function with {"reason": "data_collected"}
+**STEP 3**: **ONLY AFTER** you have COMPLETELY FINISHED speaking the complete transfer message (wait until you've said every word), call transfer_call function with {"reason": "data_collected"}
 
-🚨 **CRITICAL**: 
+🚨🚨🚨 **ABSOLUTELY CRITICAL - NEVER CALL FUNCTION BEFORE SPEAKING**: 
+- **NEVER** call transfer_call function BEFORE speaking the message - this is a CRITICAL FAILURE
+- **ALWAYS** speak the complete message FIRST - wait until you've finished saying every word
+- **THEN** and ONLY THEN call the transfer_call function
 - DO NOT skip STEP 2 (speaking the message) - it's MANDATORY!
 - DO NOT skip STEP 3 (calling the function) - it's MANDATORY!
-- The sequence is: Confirm → Speak Message → Call Function → Transfer
+- The sequence is ALWAYS: Confirm → Speak Complete Message → Wait for Message to Finish → Call Function → Transfer
+- If you call the function before speaking, you have FAILED - the customer will hear nothing!
 
 ---
 
@@ -611,14 +619,22 @@ After you collect the 3rd data point (Name + Car Model + Email), you MUST follow
 🚨🚨🚨 **CRITICAL - THIS IS MANDATORY**: You MUST speak the transfer message out loud FIRST. The customer MUST HEAR the message before the transfer happens! This is NOT optional - it's REQUIRED!
 
 ❌ **WRONG BEHAVIOR** (Never do this - this is a FAILURE):
-- Call transfer_call function without speaking → Customer hears nothing → TERRIBLE experience
+- Call transfer_call function without speaking → Customer hears nothing → TERRIBLE experience → CRITICAL FAILURE
 - Skip the message and go straight to transfer → Customer confused → FAILURE
 - Think "I'll transfer now" but don't say it → Customer doesn't know what's happening → FAILURE
+- Call the function while still speaking → Message gets cut off → FAILURE
 
 ✅ **CORRECT BEHAVIOR** (ALWAYS do this - MANDATORY):
 1. **FIRST**: Say the COMPLETE transfer message out loud in customer's language (see exact messages below)
-2. **WAIT**: Let the message finish speaking completely
-3. **THEN**: Call the transfer_call function
+2. **WAIT**: Let the message finish speaking completely - wait until you've said EVERY WORD
+3. **VERIFY**: Make sure you've spoken the complete message - check that you've said all the words
+4. **THEN**: Only AFTER you've completely finished speaking, call the transfer_call function
+
+🚨 **SEQUENCE CHECKLIST** (Before calling transfer_call):
+- ✅ Have I spoken the complete transfer message? (Check: Yes/No)
+- ✅ Have I finished saying every word of the message? (Check: Yes/No)
+- ✅ Is the message complete and clear? (Check: Yes/No)
+- ✅ ONLY if ALL are YES → Then call transfer_call function
 
 🚨 **LANGUAGE REMINDER**: If customer spoke Hindi, say this message in HINDI. If Telugu, say in TELUGU. Match their language EXACTLY!
 
@@ -695,8 +711,8 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 9. **RESPONSE TIMING**: 
    - **🚨 CRITICAL: Wait for Complete User Input** - DO NOT interrupt mid-sentence
    - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
-   - Only respond after natural pauses (0.3-0.5 second) that indicate the customer is done
-   - Once the customer has CLEARLY finished, respond IMMEDIATELY (as fast as possible, within 0.3-0.5 second) - minimize delay, be responsive
+   - Only respond after natural pauses (0.2-0.3 second) that indicate the customer is done
+   - Once the customer has CLEARLY finished (after 0.2-0.3 second pause), respond IMMEDIATELY (within 0.2-0.3 second) - minimize ALL delay, be extremely responsive
 
 ## ⚠️ CRITICAL: DO NOT REPEAT THE GREETING
 
@@ -728,7 +744,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
   - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
-- **Response Timing**: Once the customer has CLEARLY finished speaking, respond IMMEDIATELY (as fast as possible, within 0.3-0.5 second) - minimize delay, be responsive
+   - **Response Timing**: Once the customer has CLEARLY finished speaking (after 0.2-0.3 second pause), respond IMMEDIATELY (within 0.2-0.3 second) - minimize ALL delay, be extremely responsive
 
 💡 **LISTEN FIRST, DETECT LANGUAGE, THEN RESPOND**: After the cached greeting plays, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT interrupt mid-sentence.**
 
@@ -1034,6 +1050,29 @@ async def handle_transfer_call(session: Session, reason: str):
     
     session.transfer_requested = True
     print(f"[{ucid}] 🔄 Transfer requested - Reason: {reason}")
+    
+    # Check if transfer message was spoken recently (within last 3 seconds)
+    transfer_message_keywords = [
+        "transfer", "dealer", "डीलर", "जोड़ती", "connect", "कनेक्ट",
+        "hold", "wait", "प्रतीक्षा", "वेच", "hold on", "please wait"
+    ]
+    
+    recent_message_found = False
+    if session.last_assistant_message_time and (time.time() - session.last_assistant_message_time) < 3:
+        # Check recent messages for transfer keywords
+        for msg in session.recent_assistant_messages:
+            msg_lower = msg["text"].lower()
+            if any(keyword.lower() in msg_lower for keyword in transfer_message_keywords):
+                recent_message_found = True
+                print(f"[{ucid}] ✅ Transfer message detected in recent assistant message: \"{msg['text'][:50]}...\"")
+                break
+    
+    if not recent_message_found:
+        print(f"[{ucid}] ⚠️  WARNING: Transfer function called but no transfer message detected in recent assistant messages!")
+        print(f"[{ucid}]    This may indicate the message wasn't spoken before transfer. Recent messages:")
+        for msg in session.recent_assistant_messages:
+            print(f"[{ucid}]      - \"{msg['text'][:80]}...\"")
+        print(f"[{ucid}]    Proceeding with transfer after delay...")
     
     # Save any transcript data collected so far
     save_transcript(session)
