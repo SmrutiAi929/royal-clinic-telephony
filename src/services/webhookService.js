@@ -120,11 +120,24 @@ class WebhookService {
       transcriptData?.phone_number ||
       transcriptData?.metadata?.customer_number ||
       transcriptData?.metadata?.did ||
-      9999999999; // Default/placeholder if not provided
+      null; // Use null instead of default to detect if value was found
+    
+    // If no customer number found, return default
+    if (!customerNumber) {
+      return 9999999999;
+    }
     
     // Ensure it's a number (remove any non-digit characters)
     const cleaned = String(customerNumber).replace(/\D/g, '');
-    return parseInt(cleaned) || 9999999999;
+    
+    // Check for empty string explicitly (not just falsy)
+    if (cleaned === '') {
+      return 9999999999;
+    }
+    
+    // Parse integer and check for NaN explicitly
+    const parsed = parseInt(cleaned, 10);
+    return isNaN(parsed) ? 9999999999 : parsed;
   }
 
   /**

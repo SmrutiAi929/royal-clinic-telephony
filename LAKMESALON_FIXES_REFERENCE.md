@@ -419,6 +419,92 @@ After applying fixes, verify:
 
 ---
 
+## 🔧 Fix #7: Customer Number Extraction Logic Fix
+
+### **Issue**
+The `extractCustomerNumber` function had a logic error: when `parseInt(cleaned)` returns `NaN` or `0`, the `|| 9999999999` fallback would incorrectly trigger. If `cleaned` is "0" or any falsy number string, it incorrectly returns the default instead of the actual value.
+
+### **Solution**
+Check for empty string explicitly and handle NaN/0 cases properly instead of relying on falsy checks.
+
+### **Files Changed**
+- `src/services/webhookService.js`
+
+### **Code Changes**
+
+**File**: `src/services/webhookService.js`  
+**Method**: `extractCustomerNumber()`
+
+**Before**:
+```javascript
+extractCustomerNumber(transcriptData) {
+  // Try to extract from multiple possible locations
+  const customerNumber = 
+    transcriptData?.customer_number ||
+    transcriptData?.Customer_number ||
+    transcriptData?.caller_id ||
+    transcriptData?.did ||
+    transcriptData?.phone_number ||
+    transcriptData?.metadata?.customer_number ||
+    transcriptData?.metadata?.did ||
+    9999999999; // Default/placeholder if not provided
+  
+  // Ensure it's a number (remove any non-digit characters)
+  const cleaned = String(customerNumber).replace(/\D/g, '');
+  return parseInt(cleaned) || 9999999999;  // ❌ Bug: 0 or NaN triggers fallback incorrectly
+}
+```
+
+**After**:
+```javascript
+extractCustomerNumber(transcriptData) {
+  // Try to extract from multiple possible locations
+  const customerNumber = 
+    transcriptData?.customer_number ||
+    transcriptData?.Customer_number ||
+    transcriptData?.caller_id ||
+    transcriptData?.did ||
+    transcriptData?.phone_number ||
+    transcriptData?.metadata?.customer_number ||
+    transcriptData?.metadata?.did ||
+    null; // Use null instead of default to detect if value was found
+  
+  // If no customer number found, return default
+  if (!customerNumber) {
+    return 9999999999;
+  }
+  
+  // Ensure it's a number (remove any non-digit characters)
+  const cleaned = String(customerNumber).replace(/\D/g, '');
+  
+  // Check for empty string explicitly (not just falsy)
+  if (cleaned === '') {
+    return 9999999999;
+  }
+  
+  // Parse integer and check for NaN explicitly
+  const parsed = parseInt(cleaned, 10);
+  return isNaN(parsed) ? 9999999999 : parsed;  // ✅ Properly handles 0, NaN, and valid numbers
+}
+```
+
+### **Key Improvements**
+1. **Explicit null check**: Use `null` instead of default value to detect if customer number was found
+2. **Empty string check**: Explicitly check for empty string instead of relying on falsy check
+3. **NaN handling**: Use `isNaN()` to properly detect invalid numbers
+4. **Preserve valid 0**: Valid customer number "0" (unlikely but possible) is now preserved instead of being replaced with default
+
+### **Verification**
+- Test with valid customer numbers (should preserve them)
+- Test with empty/invalid values (should return default)
+- Test with edge cases like "0" (should preserve if valid)
+- Check webhook payloads - `customer_number` should be correct
+
+### **Commit**
+- `[TBD]` - fix: Fix customer number extraction logic to handle edge cases properly
+
+---
+
 *Last Updated: November 2025*  
 *Version: v4.4.2-hybrid-live*
 
