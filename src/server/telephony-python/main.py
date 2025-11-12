@@ -1146,6 +1146,17 @@ async def handle_gemini_connection(session: Session):
                             if session.capturing_greeting and role == "assistant":
                                 session.greeting_transcript += " " + text
                             
+                            # Track recent assistant messages for transfer verification
+                            if role == "assistant":
+                                session.recent_assistant_messages.append({
+                                    "text": text,
+                                    "timestamp": time.time()
+                                })
+                                session.last_assistant_message_time = time.time()
+                                # Keep only last 3 messages
+                                if len(session.recent_assistant_messages) > 3:
+                                    session.recent_assistant_messages.pop(0)
+                            
                             # Buffer transcripts - accumulate words into complete sentences
                             session.buffer_transcript(text, role)
                     
