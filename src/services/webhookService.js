@@ -47,11 +47,12 @@ class WebhookService {
     // Transform response data
     const responseData = this.transformResponseData(resultData, transcriptData);
 
-    // Extract customer name (or use "Customer" as default)
-    const customerName = resultData?.extracted_data?.full_name || "Customer";
+    // Always use "LakmeSalon" as customer_name (per v4.4.2-hybrid-live requirement)
+    // Note: The actual captured customer name is preserved in response_data["What's your name"]
+    const customerName = "LakmeSalon";
 
     return {
-      customer_name: customerName,  // Use extracted customer name
+      customer_name: customerName,  // Always "LakmeSalon" for v4.4.2-hybrid-live
       call_ref_id: callId,
       call_vendor: "Waybeo",
       recording_url: "", // No recording available currently
