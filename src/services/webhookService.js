@@ -656,23 +656,37 @@ class WebhookService {
       // Use dynamic import for fetch in Node.js
       const { default: fetch } = await import('node-fetch');
       
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`,
-          'User-Agent': 'VoiceAgent-Waybeo/2.0'
-        },
-        body: JSON.stringify(payload),
-        timeout: this.timeout
-      });
+      // Create AbortController for timeout (node-fetch v3 requires this)
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), this.timeout);
+      
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`,
+            'User-Agent': 'VoiceAgent-Waybeo/2.0'
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`HTTP ${response.status}: ${response.statusText} - ${errorText}`);
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`HTTP ${response.status}: ${response.statusText} - ${errorText}`);
+        }
+
+        return response;
+      } catch (fetchError) {
+        clearTimeout(timeoutId);
+        if (fetchError.name === 'AbortError') {
+          throw new Error(`Request timeout after ${this.timeout}ms`);
+        }
+        throw fetchError;
       }
-
-      return response;
     } catch (error) {
       if (attempt < this.retryAttempts) {
         console.log(`🔄 Waybeo webhook retry ${attempt + 1}/${this.retryAttempts}`);
@@ -691,23 +705,37 @@ class WebhookService {
       // Use dynamic import for fetch in Node.js
       const { default: fetch } = await import('node-fetch');
       
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`,
-          'User-Agent': 'VoiceAgent-MySpotlight/1.0'
-        },
-        body: JSON.stringify(payload),
-        timeout: this.timeout
-      });
+      // Create AbortController for timeout (node-fetch v3 requires this)
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), this.timeout);
+      
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`,
+            'User-Agent': 'VoiceAgent-MySpotlight/1.0'
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`HTTP ${response.status}: ${response.statusText} - ${errorText}`);
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`HTTP ${response.status}: ${response.statusText} - ${errorText}`);
+        }
+
+        return response;
+      } catch (fetchError) {
+        clearTimeout(timeoutId);
+        if (fetchError.name === 'AbortError') {
+          throw new Error(`Request timeout after ${this.timeout}ms`);
+        }
+        throw fetchError;
       }
-
-      return response;
     } catch (error) {
       if (attempt < this.retryAttempts) {
         console.log(`🔄 MySpotlight webhook retry ${attempt + 1}/${this.retryAttempts}`);
@@ -726,21 +754,35 @@ class WebhookService {
       // Use dynamic import for fetch in Node.js
       const { default: fetch } = await import('node-fetch');
       
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'VoiceAgent-Webhook/1.0'
-        },
-        body: JSON.stringify(payload),
-        timeout: this.timeout
-      });
+      // Create AbortController for timeout (node-fetch v3 requires this)
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), this.timeout);
+      
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'VoiceAgent-Webhook/1.0'
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        return response;
+      } catch (fetchError) {
+        clearTimeout(timeoutId);
+        if (fetchError.name === 'AbortError') {
+          throw new Error(`Request timeout after ${this.timeout}ms`);
+        }
+        throw fetchError;
       }
-
-      return response;
     } catch (error) {
       if (attempt < this.retryAttempts) {
         console.log(`🔄 Webhook retry ${attempt + 1}/${this.retryAttempts} for ${url}`);
