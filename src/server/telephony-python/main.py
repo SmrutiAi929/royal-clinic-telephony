@@ -1173,9 +1173,11 @@ async def handle_transfer_call(session: Session, reason: str):
     print(f"[{ucid}] 🔄 Transfer requested - Reason: {reason}")
     
     # Check if transfer message was spoken recently (within last 3 seconds)
+    # This is for logging/warning only - transfer will ALWAYS proceed regardless
     transfer_message_keywords = [
         "transfer", "dealer", "डीलर", "जोड़ती", "connect", "कनेक्ट",
-        "hold", "wait", "प्रतीक्षा", "वेच", "hold on", "please wait"
+        "hold", "wait", "प्रतीक्षा", "वेच", "hold on", "please wait",
+        "thank you for", "धन्यवाद", "connecting", "जोड़ रहे", "जोड़ती हूं"
     ]
     
     recent_message_found = False
@@ -1188,16 +1190,20 @@ async def handle_transfer_call(session: Session, reason: str):
                 print(f"[{ucid}] ✅ Transfer message detected in recent assistant message: \"{msg['text'][:50]}...\"")
                 break
     
+    # Set delay based on whether message was detected
+    # Transfer will ALWAYS proceed - this is just for optimal timing
     if not recent_message_found:
         print(f"[{ucid}] ⚠️  WARNING: Transfer function called but no transfer message detected in recent assistant messages!")
         print(f"[{ucid}]    This may indicate the message wasn't spoken before transfer. Recent messages:")
         for msg in session.recent_assistant_messages:
             print(f"[{ucid}]      - \"{msg['text'][:80]}...\"")
-        print(f"[{ucid}]    ⚠️  CRITICAL: Transfer message was NOT spoken! Adding extra delay to allow agent to speak it...")
+        print(f"[{ucid}]    ⚠️  Adding extra delay (8s) to allow agent to speak transfer message if not already spoken...")
+        print(f"[{ucid}]    ⚠️  NOTE: Transfer will proceed regardless - this delay is just to optimize timing")
         # Add extra delay if message wasn't detected - give agent time to speak it
         speech_completion_delay = 8  # Increased delay to allow message to be spoken
     else:
         speech_completion_delay = 5  # Normal delay if message was detected
+        print(f"[{ucid}] ✅ Transfer message was detected - using standard delay (5s)")
     
     # Save any transcript data collected so far
     save_transcript(session)
