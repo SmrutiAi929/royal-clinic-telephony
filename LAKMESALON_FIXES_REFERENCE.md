@@ -374,6 +374,8 @@ git cherry-pick d8dbfaf  # Connection closure (send)
 git cherry-pick 50d22a0  # Response delay + transfer verification
 git cherry-pick 404a118  # Transfer message tracking
 git cherry-pick 6edd79c  # Webhook timeout
+git cherry-pick a04aef7  # Customer number extraction logic fix
+git cherry-pick c95485c  # Critical data capture rules (email, car model, max attempts)
 ```
 
 ### **Step 2: Manual Application (if cherry-pick fails)**
