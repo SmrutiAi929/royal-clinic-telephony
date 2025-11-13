@@ -83,9 +83,13 @@ class WebhookService {
     const date = new Date(timestamp);
     
     // Convert UTC to IST (UTC+5:30)
-    const istOffset = 5.5 * 60 * 60 * 1000; // 5 hours 30 minutes in milliseconds
-    const istDate = new Date(date.getTime() + istOffset);
+    // Add IST offset in milliseconds
+    const istOffsetMs = 5.5 * 60 * 60 * 1000; // 5 hours 30 minutes
+    const istTimestamp = date.getTime() + istOffsetMs;
+    const istDate = new Date(istTimestamp);
     
+    // Extract IST components using UTC methods (since we've already added the offset)
+    // The Date object now represents IST time internally
     const year = istDate.getUTCFullYear();
     const month = String(istDate.getUTCMonth() + 1).padStart(2, '0');
     const day = String(istDate.getUTCDate()).padStart(2, '0');

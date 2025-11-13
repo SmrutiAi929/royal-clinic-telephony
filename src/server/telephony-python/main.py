@@ -1044,25 +1044,47 @@ def save_transcript(session: Session):
     assistant_messages = [entry for entry in session.rich_transcript if entry.get("role") == "assistant"]
     
     # Detect conversation language from user messages
+    # Require significant presence of script characters, not just a few
     conversation_language = "english"  # default
     if user_messages:
         # Check ALL user messages for language detection (not just first)
         # Combine all user text for more reliable detection
         all_user_text = " ".join([msg.get("content", "") for msg in user_messages])
+        total_chars = len(all_user_text)
         
-        # Simple detection: if contains Hindi/Indic characters
-        if any(ord(char) >= 0x0900 and ord(char) <= 0x097F for char in all_user_text):  # Devanagari (Hindi)
-            conversation_language = "hindi"
-        elif any(ord(char) >= 0x0C00 and ord(char) <= 0x0C7F for char in all_user_text):  # Telugu
-            conversation_language = "telugu"
-        elif any(ord(char) >= 0x0B80 and ord(char) <= 0x0BFF for char in all_user_text):  # Tamil
-            conversation_language = "tamil"
-        elif any(ord(char) >= 0x0D00 and ord(char) <= 0x0D7F for char in all_user_text):  # Malayalam
-            conversation_language = "malayalam"
-        # Marathi uses same Devanagari as Hindi, would need more sophisticated detection
+        # Count script characters for each language
+        devanagari_chars = sum(1 for char in all_user_text if ord(char) >= 0x0900 and ord(char) <= 0x097F)
+        telugu_chars = sum(1 for char in all_user_text if ord(char) >= 0x0C00 and ord(char) <= 0x0C7F)
+        tamil_chars = sum(1 for char in all_user_text if ord(char) >= 0x0B80 and ord(char) <= 0x0BFF)
+        malayalam_chars = sum(1 for char in all_user_text if ord(char) >= 0x0D00 and ord(char) <= 0x0D7F)
         
-        # Debug log
-        print(f"[{ucid}] 🌐 Detected conversation language: {conversation_language}")
+        # Require at least 10% of characters to be in a script to classify as that language
+        # This prevents false positives from spelling English words in Devanagari
+        THRESHOLD_PERCENT = 10
+        
+        if total_chars > 0:
+            devanagari_percent = (devanagari_chars / total_chars) * 100
+            telugu_percent = (telugu_chars / total_chars) * 100
+            tamil_percent = (tamil_chars / total_chars) * 100
+            malayalam_percent = (malayalam_chars / total_chars) * 100
+            
+            # Check languages in order of priority
+            if devanagari_percent >= THRESHOLD_PERCENT:
+                conversation_language = "hindi"
+                print(f"[{ucid}] 🌐 Detected conversation language: hindi ({devanagari_percent:.1f}% Devanagari script, {devanagari_chars}/{total_chars} chars)")
+            elif telugu_percent >= THRESHOLD_PERCENT:
+                conversation_language = "telugu"
+                print(f"[{ucid}] 🌐 Detected conversation language: telugu ({telugu_percent:.1f}% Telugu script, {telugu_chars}/{total_chars} chars)")
+            elif tamil_percent >= THRESHOLD_PERCENT:
+                conversation_language = "tamil"
+                print(f"[{ucid}] 🌐 Detected conversation language: tamil ({tamil_percent:.1f}% Tamil script, {tamil_chars}/{total_chars} chars)")
+            elif malayalam_percent >= THRESHOLD_PERCENT:
+                conversation_language = "malayalam"
+                print(f"[{ucid}] 🌐 Detected conversation language: malayalam ({malayalam_percent:.1f}% Malayalam script, {malayalam_chars}/{total_chars} chars)")
+            else:
+                print(f"[{ucid}] 🌐 Detected conversation language: english (no script >= {THRESHOLD_PERCENT}% threshold)")
+        else:
+            print(f"[{ucid}] 🌐 Detected conversation language: english (no user text)")
     
     # Create transcript data matching TypeScript format EXACTLY
     transcript_data = {
