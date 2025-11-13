@@ -351,113 +351,118 @@ class WebhookService {
 
   /**
    * Detect the conversational language based on user responses
+   * 
+   * Detection priority:
+   * 1. Use conversation_language from transcript (if set by Python code)
+   * 2. Unicode script detection (most reliable - Devanagari, Telugu, etc.)
+   * 3. Word pattern matching (fallback, requires multiple matches to avoid false positives)
    */
   detectConversationalLanguage(transcriptData) {
     // First, check if conversation_language is already detected in transcript
     if (transcriptData?.conversation_language) {
+      console.log(`[Language Detection] Using transcript conversation_language: ${transcriptData.conversation_language}`);
       return transcriptData.conversation_language;
     }
     
     // Fallback to pattern-based detection
     const conversation = transcriptData?.conversation || [];
     
-    // Get user messages (customer responses)
+    // Get user messages (customer responses) - keep original case for Unicode detection
     const userMessages = conversation
       .filter(entry => entry.speaker === 'user')
-      .map(entry => entry.text.toLowerCase());
+      .map(entry => entry.text);
 
     if (userMessages.length === 0) {
+      console.log(`[Language Detection] No user messages found, defaulting to English`);
       return "english"; // Default if no user messages
     }
 
-    // Language detection patterns
-    const languagePatterns = {
+    // Combine all user text for analysis
+    const allUserText = userMessages.join(' ');
+
+    // STEP 1: Unicode script detection (most reliable - checked FIRST)
+    // This matches the Python detection logic in main.py
+    const scriptPatterns = {
+      hindi: /[\u0900-\u097F]/,      // Devanagari (Hindi/Marathi)
+      telugu: /[\u0C00-\u0C7F]/,     // Telugu
+      tamil: /[\u0B80-\u0BFF]/,      // Tamil
+      malayalam: /[\u0D00-\u0D7F]/,  // Malayalam
+      kannada: /[\u0C80-\u0CFF]/,    // Kannada
+      gujarati: /[\u0A80-\u0AFF]/,   // Gujarati
+      punjabi: /[\u0A00-\u0A7F]/     // Punjabi
+    };
+
+    // Check for Unicode scripts first (most reliable indicator)
+    for (const [language, pattern] of Object.entries(scriptPatterns)) {
+      if (pattern.test(allUserText)) {
+        console.log(`[Language Detection] Unicode script detected: ${language} (found ${language} script characters)`);
+        return language;
+      }
+    }
+
+    // STEP 2: Word pattern matching (fallback - only if no Unicode script found)
+    // This is less reliable, so we require multiple word matches to avoid false positives
+    const wordPatterns = {
       hindi: [
-        // Common Hindi words/phrases
-        /\b(haan|nahin|nahi|ji|acha|theek|samjha|samjhi|naam|kar|main|mera|meri|hai|hoon|kya|kaise|kab|kaha|kyun)\b/,
-        // Hindi greetings
-        /\b(namaste|namaskar|sat sri akal|adab)\b/,
-        // Hindi numbers
-        /\b(ek|do|teen|char|paanch|chhe|saat|aath|nau|das)\b/,
-        // Devanagari script detection
-        /[\u0900-\u097F]/
+        // Strong Hindi indicators (require multiple matches)
+        /\b(haan|nahin|nahi)\b/i,           // Yes/No
+        /\b(main|mera|meri|mera|tumhara|aapka)\b/i,  // Pronouns
+        /\b(hai|hoon|hain|tha|thi)\b/i,    // Verbs
+        /\b(kya|kaise|kab|kaha|kyun)\b/i,   // Question words
+        /\b(acha|theek|bilkul|zaroor)\b/i,  // Common words
+        /\b(namaste|namaskar)\b/i           // Greetings
       ],
       tamil: [
-        // Common Tamil words
-        /\b(illa|irukku|naan|enna|epdi|eppadi|vanakkam)\b/,
-        // Tamil script detection
-        /[\u0B80-\u0BFF]/
+        /\b(illa|irukku|naan|enna|epdi|eppadi|vanakkam)\b/i
       ],
       telugu: [
-        // Common Telugu words (only unambiguous ones to avoid false positives)
-        /\b(ledu|nenu|namaskaram|cheppandi|kavali|undhi)\b/,
-        // Telugu script detection (most reliable indicator)
-        /[\u0C00-\u0C7F]/
+        /\b(ledu|nenu|namaskaram|cheppandi|kavali|undhi)\b/i
       ],
       kannada: [
-        // Common Kannada words
-        /\b(illa|ide|naanu|yaava|hege|namaskara)\b/,
-        // Kannada script detection
-        /[\u0C80-\u0CFF]/
+        /\b(illa|ide|naanu|yaava|hege|namaskara)\b/i
       ],
       gujarati: [
-        // Common Gujarati words
-        /\b(nathi|chhe|hun|shu|kevi|namaste)\b/,
-        // Gujarati script detection
-        /[\u0A80-\u0AFF]/
+        /\b(nathi|chhe|hun|shu|kevi|namaste)\b/i
       ],
       punjabi: [
-        // Common Punjabi words
-        /\b(nahi|hai|main|ki|kive|sat sri akal)\b/,
-        // Punjabi script detection
-        /[\u0A00-\u0A7F]/
+        /\b(nahi|hai|main|ki|kive|sat sri akal)\b/i
       ]
     };
 
-    // Count messages in each language (not just pattern matches)
-    const languageMessageCounts = {};
-    const totalMessages = userMessages.length;
-    
-    // Initialize counts
-    for (const language of Object.keys(languagePatterns)) {
-      languageMessageCounts[language] = 0;
+    // Count pattern matches for each language
+    const languageMatchCounts = {};
+    for (const language of Object.keys(wordPatterns)) {
+      languageMatchCounts[language] = 0;
     }
-    
-    // For each message, check if it matches any language pattern
+
+    // Count matches across all messages
     for (const message of userMessages) {
-      let messageLanguageDetected = false;
+      const messageLower = message.toLowerCase();
       
-      for (const [language, patterns] of Object.entries(languagePatterns)) {
-        // If ANY pattern matches this message, count it for that language
-        const hasMatch = patterns.some(pattern => pattern.test(message));
-        if (hasMatch) {
-          languageMessageCounts[language]++;
-          messageLanguageDetected = true;
-          break; // Count each message only once (first match wins)
+      for (const [language, patterns] of Object.entries(wordPatterns)) {
+        // Count how many patterns match in this message
+        const matchCount = patterns.filter(pattern => pattern.test(messageLower)).length;
+        if (matchCount > 0) {
+          languageMatchCounts[language] += matchCount;
         }
       }
     }
 
-    // Calculate percentage for each language
-    const languagePercentages = {};
-    for (const [language, count] of Object.entries(languageMessageCounts)) {
-      languagePercentages[language] = (count / totalMessages) * 100;
-    }
+    // Find language with most matches
+    const dominantLanguage = Object.entries(languageMatchCounts)
+      .reduce((a, b) => a[1] > b[1] ? a : b, ['english', 0]);
 
-    // Find language with highest percentage
-    const dominantLanguage = Object.entries(languagePercentages)
-      .reduce((a, b) => a[1] > b[1] ? a : b);
+    const [language, matchCount] = dominantLanguage;
 
-    const [language, percentage] = dominantLanguage;
-
-    // Only classify as regional language if >= 75% of messages are in that language
-    const THRESHOLD = 75;
+    // Require at least 3 word pattern matches to classify as regional language
+    // This prevents false positives from single words like "ji" in English conversations
+    const MIN_MATCHES = 3;
     
-    if (percentage >= THRESHOLD) {
-      console.log(`[Language Detection] ${language}: ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Above ${THRESHOLD}% threshold`);
+    if (matchCount >= MIN_MATCHES) {
+      console.log(`[Language Detection] Word patterns detected: ${language} (${matchCount} matches, above ${MIN_MATCHES} threshold)`);
       return language;
     } else {
-      console.log(`[Language Detection] Highest: ${language} at ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Below ${THRESHOLD}% threshold, defaulting to English`);
+      console.log(`[Language Detection] Word patterns insufficient: ${language} has ${matchCount} matches (below ${MIN_MATCHES} threshold), defaulting to English`);
       return "english";
     }
   }
@@ -840,3 +845,4 @@ class WebhookService {
 }
 
 module.exports = WebhookService;
+
