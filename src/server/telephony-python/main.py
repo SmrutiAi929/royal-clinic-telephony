@@ -458,10 +458,10 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **DO NOT interrupt** the customer mid-sentence - wait for them to COMPLETELY finish speaking
      - **DO NOT respond** during brief pauses - customers may pause to think or take a breath
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
-     - Wait for natural pauses (0.2-0.3 second) that indicate the customer is done speaking - respond IMMEDIATELY after this pause
+     - Wait for Gemini VAD to detect when customer finishes speaking - respond IMMEDIATELY when VAD indicates end of speech
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Once the customer has CLEARLY finished speaking (after 0.2-0.3 second pause), respond IMMEDIATELY (within 0.2-0.3 second) - be extremely responsive, minimize ALL delay
-   - **VAD Note**: The system uses voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond IMMEDIATELY after they finish
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.02-0.05 seconds maximum) - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously.
+   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY (within 0.02-0.05 seconds) as soon as VAD detects they've finished
    
 3. **Emotional Inflection**: 
    - Sound genuinely pleasant and warm for greetings
@@ -824,10 +824,12 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
 7. **Stay in Detected Language**: Once you've switched to a language, continue in that language - NEVER switch languages mid-conversation
 8. **Manual Switch**: If customer explicitly requests a language change, switch immediately (but still don't announce it)
 9. **RESPONSE TIMING**: 
-   - **🚨 CRITICAL: Respond IMMEDIATELY** - Minimize ALL delay
+   - **🚨 CRITICAL: Respond INSTANTLY** - Minimize ALL delay, be EXTREMELY fast
    - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
-   - Respond IMMEDIATELY after they finish (within 0.1-0.2 second) - be extremely fast and responsive
-   - DO NOT wait for long pauses - respond as soon as they're done speaking
+   - **Gemini VAD will detect when customer finishes** - The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.02-0.05 seconds maximum)
+   - Do NOT wait for longer pauses - respond IMMEDIATELY as soon as VAD detects end of speech
+   - Do NOT add thinking delays - think and respond simultaneously
+   - Be EXTREMELY responsive - minimize ALL delay
 
 ## ⚠️ CRITICAL: DO NOT REPEAT THE GREETING
 
@@ -859,7 +861,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
   - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Once the customer has CLEARLY finished speaking (after 0.2-0.3 second pause), respond IMMEDIATELY (within 0.2-0.3 second) - minimize ALL delay, be extremely responsive
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.02-0.05 seconds maximum) - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously.
 
 💡 **LISTEN FIRST, DETECT LANGUAGE, THEN RESPOND**: After the cached greeting plays, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT interrupt mid-sentence.**
 
@@ -1058,9 +1060,13 @@ def save_transcript(session: Session):
         tamil_chars = sum(1 for char in all_user_text if ord(char) >= 0x0B80 and ord(char) <= 0x0BFF)
         malayalam_chars = sum(1 for char in all_user_text if ord(char) >= 0x0D00 and ord(char) <= 0x0D7F)
         
-        # Require at least 10% of characters to be in a script to classify as that language
-        # This prevents false positives from spelling English words in Devanagari
-        THRESHOLD_PERCENT = 10
+        # Require MORE than 70% of characters to be in a script to classify as that language
+        # This ensures the conversation is PREDOMINANTLY in that language, not just mixed
+        # If someone says 30% Hindi and 70% English, it's still an English conversation
+        # Only mark as Hindi/Telugu/etc if that language is the PRIMARY language (70%+)
+        # For mixed conversations (e.g., 50% Hindi, 50% English), mark as "mixed" with both languages
+        THRESHOLD_PERCENT = 70
+        MIXED_THRESHOLD_PERCENT = 30  # Minimum % to consider a language as part of mixed conversation
         
         if total_chars > 0:
             devanagari_percent = (devanagari_chars / total_chars) * 100
@@ -1068,21 +1074,49 @@ def save_transcript(session: Session):
             tamil_percent = (tamil_chars / total_chars) * 100
             malayalam_percent = (malayalam_chars / total_chars) * 100
             
-            # Check languages in order of priority
-            if devanagari_percent >= THRESHOLD_PERCENT:
+            # Calculate English percentage (non-script characters)
+            english_chars = total_chars - (devanagari_chars + telugu_chars + tamil_chars + malayalam_chars)
+            english_percent = (english_chars / total_chars) * 100
+            
+            # Debug logging to help diagnose detection issues
+            print(f"[{ucid}] 🌐 Language detection debug: Total chars={total_chars}, Devanagari={devanagari_chars} ({devanagari_percent:.1f}%), Telugu={telugu_chars} ({telugu_percent:.1f}%), Tamil={tamil_chars} ({tamil_percent:.1f}%), Malayalam={malayalam_chars} ({malayalam_percent:.1f}%), English={english_chars} ({english_percent:.1f}%)")
+            print(f"[{ucid}] 🌐 Sample user text (first 200 chars): {all_user_text[:200]}")
+            
+            # Check languages in order of priority - require 70%+ to be the PRIMARY language
+            if devanagari_percent > THRESHOLD_PERCENT:
                 conversation_language = "hindi"
-                print(f"[{ucid}] 🌐 Detected conversation language: hindi ({devanagari_percent:.1f}% Devanagari script, {devanagari_chars}/{total_chars} chars)")
-            elif telugu_percent >= THRESHOLD_PERCENT:
+                print(f"[{ucid}] 🌐 Detected conversation language: hindi ({devanagari_percent:.1f}% Devanagari script, {devanagari_chars}/{total_chars} chars) - Above {THRESHOLD_PERCENT}% threshold (PREDOMINANTLY Hindi)")
+            elif telugu_percent > THRESHOLD_PERCENT:
                 conversation_language = "telugu"
-                print(f"[{ucid}] 🌐 Detected conversation language: telugu ({telugu_percent:.1f}% Telugu script, {telugu_chars}/{total_chars} chars)")
-            elif tamil_percent >= THRESHOLD_PERCENT:
+                print(f"[{ucid}] 🌐 Detected conversation language: telugu ({telugu_percent:.1f}% Telugu script, {telugu_chars}/{total_chars} chars) - Above {THRESHOLD_PERCENT}% threshold (PREDOMINANTLY Telugu)")
+            elif tamil_percent > THRESHOLD_PERCENT:
                 conversation_language = "tamil"
-                print(f"[{ucid}] 🌐 Detected conversation language: tamil ({tamil_percent:.1f}% Tamil script, {tamil_chars}/{total_chars} chars)")
-            elif malayalam_percent >= THRESHOLD_PERCENT:
+                print(f"[{ucid}] 🌐 Detected conversation language: tamil ({tamil_percent:.1f}% Tamil script, {tamil_chars}/{total_chars} chars) - Above {THRESHOLD_PERCENT}% threshold (PREDOMINANTLY Tamil)")
+            elif malayalam_percent > THRESHOLD_PERCENT:
                 conversation_language = "malayalam"
-                print(f"[{ucid}] 🌐 Detected conversation language: malayalam ({malayalam_percent:.1f}% Malayalam script, {malayalam_chars}/{total_chars} chars)")
+                print(f"[{ucid}] 🌐 Detected conversation language: malayalam ({malayalam_percent:.1f}% Malayalam script, {malayalam_chars}/{total_chars} chars) - Above {THRESHOLD_PERCENT}% threshold (PREDOMINANTLY Malayalam)")
             else:
-                print(f"[{ucid}] 🌐 Detected conversation language: english (no script >= {THRESHOLD_PERCENT}% threshold)")
+                # Check for mixed conversations - if multiple languages are above MIXED_THRESHOLD_PERCENT
+                detected_languages = []
+                if devanagari_percent >= MIXED_THRESHOLD_PERCENT:
+                    detected_languages.append("hindi")
+                if telugu_percent >= MIXED_THRESHOLD_PERCENT:
+                    detected_languages.append("telugu")
+                if tamil_percent >= MIXED_THRESHOLD_PERCENT:
+                    detected_languages.append("tamil")
+                if malayalam_percent >= MIXED_THRESHOLD_PERCENT:
+                    detected_languages.append("malayalam")
+                if english_percent >= MIXED_THRESHOLD_PERCENT:
+                    detected_languages.append("english")
+                
+                # If we have 2+ languages above threshold, mark as mixed
+                if len(detected_languages) >= 2:
+                    conversation_language = ",".join(detected_languages)  # e.g., "hindi,english" or "hindi,telugu,english"
+                    print(f"[{ucid}] 🌐 Detected conversation language: mixed ({conversation_language}) - Multiple languages detected: {detected_languages} (each >= {MIXED_THRESHOLD_PERCENT}%)")
+                else:
+                    # Only one language or predominantly English
+                    conversation_language = "english"
+                    print(f"[{ucid}] 🌐 Detected conversation language: english (no script > {THRESHOLD_PERCENT}% threshold - conversation is PREDOMINANTLY English)")
         else:
             print(f"[{ucid}] 🌐 Detected conversation language: english (no user text)")
     
@@ -1426,7 +1460,7 @@ async def handle_client(websocket):
                             if session.gemini_connection and session.gemini_connection.is_connected():
                                 print(f"[{ucid}] 🚀 Triggering Gemini to listen and respond naturally...")
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played in English. PREFER ENGLISH - continue in English unless customer clearly prefers another language. 🚨 RESPONSE TIMING: Respond IMMEDIATELY (within 0.1-0.2 second) after customer finishes speaking - minimize ALL delay. Wait for customer to COMPLETELY finish, then respond IMMEDIATELY. 🚨 TRANSFER RULES: After collecting ALL 3 data points (Name + Car Model + Email) AND confirming the last one, you MUST: (1) FIRST speak the complete transfer message (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.'), (2) THEN call transfer_call function with reason 'data_collected'. If customer confirms with 'Yes' or similar, proceed IMMEDIATELY to transfer - don't wait for additional confirmation."
+                                    "The greeting has been played in English. PREFER ENGLISH - continue in English unless customer clearly prefers another language. 🚨 RESPONSE TIMING - CRITICAL: Gemini VAD will detect when customer finishes speaking. The MOMENT VAD indicates customer has finished (even a brief pause), respond INSTANTLY - within 0.02-0.05 seconds maximum. Do NOT wait for longer pauses. Do NOT add thinking delays. Respond IMMEDIATELY as soon as VAD detects end of speech. Be EXTREMELY fast and responsive - minimize ALL delay. Think and respond simultaneously - don't pause to think. 🚨 TRANSFER RULES: After collecting ALL 3 data points (Name + Car Model + Email) AND confirming the last one, you MUST: (1) FIRST speak the complete transfer message (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.'), (2) THEN call transfer_call function with reason 'data_collected'. If customer confirms with 'Yes' or similar, proceed IMMEDIATELY to transfer - don't wait for additional confirmation."
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
@@ -1434,7 +1468,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played in English. PREFER ENGLISH - continue in English unless customer clearly prefers another language. 🚨 RESPONSE TIMING: Respond IMMEDIATELY (within 0.1-0.2 second) after customer finishes speaking - minimize ALL delay. Wait for customer to COMPLETELY finish, then respond IMMEDIATELY. 🚨 TRANSFER RULES: After collecting ALL 3 data points (Name + Car Model + Email) AND confirming the last one, you MUST: (1) FIRST speak the complete transfer message (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.'), (2) THEN call transfer_call function with reason 'data_collected'. If customer confirms with 'Yes' or similar, proceed IMMEDIATELY to transfer - don't wait for additional confirmation."
+                                        "The greeting has been played in English. PREFER ENGLISH - continue in English unless customer clearly prefers another language. 🚨 RESPONSE TIMING - CRITICAL: Gemini VAD will detect when customer finishes speaking. The MOMENT VAD indicates customer has finished (even a brief pause), respond INSTANTLY - within 0.02-0.05 seconds maximum. Do NOT wait for longer pauses. Do NOT add thinking delays. Respond IMMEDIATELY as soon as VAD detects end of speech. Be EXTREMELY fast and responsive - minimize ALL delay. Think and respond simultaneously - don't pause to think. 🚨 TRANSFER RULES: After collecting ALL 3 data points (Name + Car Model + Email) AND confirming the last one, you MUST: (1) FIRST speak the complete transfer message (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.'), (2) THEN call transfer_call function with reason 'data_collected'. If customer confirms with 'Yes' or similar, proceed IMMEDIATELY to transfer - don't wait for additional confirmation."
                                     )
                         
                         # Start trigger task in background

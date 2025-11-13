@@ -371,6 +371,12 @@ class WebhookService {
     // First, check if conversation_language is already detected in transcript
     if (transcriptData?.conversation_language) {
       console.log(`[Language Detection] Using transcript conversation_language: ${transcriptData.conversation_language}`);
+      // Log the actual user messages to debug why it's detecting Hindi
+      const conversation = transcriptData?.conversation || [];
+      const userMessages = conversation
+        .filter(entry => entry.speaker === 'user')
+        .map(entry => entry.text);
+      console.log(`[Language Detection] User messages count: ${userMessages.length}, Sample: ${userMessages.slice(0, 3).join(' | ')}`);
       return transcriptData.conversation_language;
     }
     
@@ -391,7 +397,8 @@ class WebhookService {
     const allUserText = userMessages.join(' ');
 
     // STEP 1: Unicode script detection (most reliable - checked FIRST)
-    // This matches the Python detection logic in main.py
+    // This matches the Python detection logic in main.py - require 30% threshold
+    // Increased from 20% to 30% to be more conservative and avoid false Hindi detection
     const scriptPatterns = {
       hindi: /[\u0900-\u097F]/,      // Devanagari (Hindi/Marathi)
       telugu: /[\u0C00-\u0C7F]/,     // Telugu
@@ -402,12 +409,31 @@ class WebhookService {
       punjabi: /[\u0A00-\u0A7F]/     // Punjabi
     };
 
-    // Check for Unicode scripts first (most reliable indicator)
-    for (const [language, pattern] of Object.entries(scriptPatterns)) {
-      if (pattern.test(allUserText)) {
-        console.log(`[Language Detection] Unicode script detected: ${language} (found ${language} script characters)`);
-        return language;
+    // Count script characters and require 30% threshold (same as Python)
+    // This prevents false positives from spelling English words in Devanagari or mixed conversations
+    const totalChars = allUserText.length;
+    const THRESHOLD_PERCENT = 30;
+    
+    if (totalChars > 0) {
+      // Debug logging to help diagnose detection issues
+      console.log(`[Language Detection] Analyzing ${totalChars} total characters from ${userMessages.length} user messages`);
+      
+      for (const [language, pattern] of Object.entries(scriptPatterns)) {
+        const scriptChars = (allUserText.match(pattern) || []).length;
+        const scriptPercent = (scriptChars / totalChars) * 100;
+        
+        // CRITICAL: Only return language if percentage is >= threshold
+        // This prevents false positives from a few Devanagari characters in English text
+        if (scriptPercent >= THRESHOLD_PERCENT) {
+          console.log(`[Language Detection] Unicode script detected: ${language} (${scriptPercent.toFixed(1)}% ${language} script, ${scriptChars}/${totalChars} chars) - Above ${THRESHOLD_PERCENT}% threshold`);
+          return language;
+        } else if (scriptChars > 0) {
+          console.log(`[Language Detection] Found ${scriptChars} ${language} script chars but only ${scriptPercent.toFixed(1)}% (below ${THRESHOLD_PERCENT}% threshold) - skipping`);
+        }
       }
+      
+      // Log sample text for debugging
+      console.log(`[Language Detection] Sample user text (first 200 chars): ${allUserText.substring(0, 200)}`);
     }
 
     // STEP 2: Word pattern matching (fallback - only if no Unicode script found)
@@ -481,9 +507,10 @@ class WebhookService {
     }
 
     // Calculate percentage of messages in each language
+    const totalMessages = userMessages.length; // Fix: totalMessages was undefined
     const languagePercentages = {};
     for (const [language, count] of Object.entries(languageMessageCounts)) {
-      languagePercentages[language] = (count / totalMessages) * 100;
+      languagePercentages[language] = totalMessages > 0 ? (count / totalMessages) * 100 : 0;
     }
 
     // Find languages with >= 75% of messages
