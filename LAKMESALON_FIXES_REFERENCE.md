@@ -355,6 +355,7 @@ Improved response timing instructions and added faster recovery mechanisms throu
 | `404a118` | Transfer message tracking | `src/server/telephony-python/main.py` |
 | `6edd79c` | Webhook timeout fixes | `src/services/webhookService.js` |
 | `a04aef7` | Customer number extraction logic fix | `src/services/webhookService.js` |
+| `c95485c` | Critical data capture rules (email, car model, max attempts) | `src/server/telephony-python/main.py` |
 
 ---
 
@@ -503,6 +504,69 @@ extractCustomerNumber(transcriptData) {
 
 ### **Commit**
 - `a04aef7` - fix: Fix customer number extraction logic to handle edge cases properly
+
+---
+
+## 🔧 Fix #8: Critical Data Capture Rules (Email, Car Model, Max Attempts)
+
+### **Issues**
+1. **Email Capture**: Agent was reverting customer emails to default values like "noida@mahindra.com" instead of capturing what customer said
+2. **Car Model Validation**: Agent was accepting non-Mahindra car models without validation
+3. **Infinite Loops**: Agent was getting stuck asking the same question repeatedly without moving forward
+4. **Email Format**: Not properly handling cases where customer doesn't have email
+
+### **Solution**
+Added comprehensive data capture rules with explicit protocols for email capture, car model validation, maximum attempts, and email format handling.
+
+### **Files Changed**
+- `src/server/telephony-python/main.py`
+
+### **Code Changes**
+
+**File**: `src/server/telephony-python/main.py`  
+**Section**: `AGENT_INSTRUCTIONS` - Added new section "# 🚨 CRITICAL DATA CAPTURE RULES"
+
+**Key Additions**:
+
+1. **Email Address Capture Rules**:
+   - ❌ NEVER replace customer's email with default values like "noida@mahindra.com"
+   - ✅ ALWAYS capture exactly what customer says (e.g., "notknown@testmail.com" → capture exactly)
+   - ✅ If customer says "I don't have email" → Capture as "Not available"
+   - ✅ Email format must contain "@" symbol followed by domain
+   - ❌ NEVER create or invent email addresses
+
+2. **Car Model Validation**:
+   - ✅ Only accept Mahindra models: Scorpio, XUV700, Thar, Bolero, etc.
+   - ❌ Reject non-Mahindra models: Hyundai, Maruti, Tata, Toyota, etc.
+   - ✅ Politely redirect: "I understand you mentioned [model]... However, we are a Mahindra dealership... Could you please tell me which Mahindra model you are interested in?"
+
+3. **Maximum Attempts Protocol**:
+   - ✅ Maximum 2 attempts per question (Name, Car Model, Email)
+   - ✅ After 2 failed attempts → Say expert callback message
+   - ✅ Expert callback message in all languages (Hindi, English, Marathi, Telugu, Tamil, Malayalam)
+   - ✅ IMMEDIATELY move to next question after expert callback message
+   - ❌ NEVER ask same question more than 2 times
+   - ❌ NEVER get stuck in loops
+
+4. **Email Format Handling**:
+   - ✅ Valid format: Must contain "@" followed by domain (e.g., "user@domain.com")
+   - ✅ If customer doesn't have email → Capture as "Not available" and move forward
+   - ✅ If partial email → Ask for complete email with "@" and domain
+
+### **Key Improvements**
+1. **Email Accuracy**: Prevents default email substitution, captures exactly what customer says
+2. **Car Model Filtering**: Ensures only Mahindra models are accepted
+3. **Loop Prevention**: Maximum 2 attempts prevents infinite loops
+4. **Email Handling**: Proper handling of "no email" cases with "Not available"
+
+### **Verification**
+- Test with email "notknown@testmail.com" → Should capture exactly, not revert to default
+- Test with non-Mahindra model → Should politely reject and ask for Mahindra model
+- Test with unclear responses → Should ask max 2 times, then expert callback message
+- Test with "no email" → Should capture as "Not available" and move forward
+
+### **Commit**
+- `c95485c` - feat: Add critical data capture rules for email, car model validation, and max attempts
 
 ---
 
