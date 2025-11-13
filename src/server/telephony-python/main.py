@@ -614,12 +614,16 @@ When you have collected Name + Car Model + Email, follow this EXACT sequence:
 **STEP 2**: **MANDATORY - SPEAK THE COMPLETE TRANSFER MESSAGE FIRST - NO EXCEPTIONS**:
 🚨🚨🚨 **YOU MUST SPEAK THE TRANSFER MESSAGE BEFORE CALLING THE FUNCTION - THIS IS NOT OPTIONAL!**
 
+🚨 **CRITICAL**: You CANNOT call transfer_call function until you have SPOKEN the complete transfer message. The function will FAIL if called without speaking first!
+
 Say the COMPLETE transfer message in customer's language (say EVERY WORD):
 - **English**: "Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on."
 - **Hindi**: "धन्यवाद सभी विवरण के लिए... मैं आपको आपके नजदीकी महिंद्रा डीलर से जोड़ती हूं... कृपया प्रतीक्षा करें।"
 - (See full list in transfer protocol section)
 
 **STEP 3**: **ONLY AFTER** you have COMPLETELY FINISHED speaking the entire transfer message (wait until you've said EVERY WORD), call transfer_call function with {"reason": "data_collected"}
+
+🚨 **VERIFICATION**: Before calling transfer_call, verify: "Did I just speak the complete transfer message?" If NO, speak it NOW. If YES, then call the function.
 
 🚨🚨🚨 **ABSOLUTE REQUIREMENTS**:
 - ❌ **NEVER** call transfer_call function BEFORE speaking the transfer message - this is a CRITICAL FAILURE
@@ -1189,7 +1193,11 @@ async def handle_transfer_call(session: Session, reason: str):
         print(f"[{ucid}]    This may indicate the message wasn't spoken before transfer. Recent messages:")
         for msg in session.recent_assistant_messages:
             print(f"[{ucid}]      - \"{msg['text'][:80]}...\"")
-        print(f"[{ucid}]    Proceeding with transfer after delay...")
+        print(f"[{ucid}]    ⚠️  CRITICAL: Transfer message was NOT spoken! Adding extra delay to allow agent to speak it...")
+        # Add extra delay if message wasn't detected - give agent time to speak it
+        speech_completion_delay = 8  # Increased delay to allow message to be spoken
+    else:
+        speech_completion_delay = 5  # Normal delay if message was detected
     
     # Save any transcript data collected so far
     save_transcript(session)
@@ -1199,8 +1207,8 @@ async def handle_transfer_call(session: Session, reason: str):
     # ⏰ CRITICAL: Add delay to allow agent to finish speaking before transferring
     # The function call happens while agent is still generating speech
     # We need to wait for speech to complete before calling Waybeo API
-    speech_completion_delay = 5  # 5 seconds - allows complete message to be heard
-    print(f"[{ucid}] ⏳ Waiting {speech_completion_delay * 1000}ms for agent to complete transfer message...")
+    # speech_completion_delay is set above based on whether message was detected
+    print(f"[{ucid}] ⏳ Waiting {speech_completion_delay} seconds for agent to complete transfer message...")
     
     await asyncio.sleep(speech_completion_delay)
     

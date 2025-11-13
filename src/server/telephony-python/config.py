@@ -36,7 +36,7 @@ class Config:
     # VAD Configuration (matching TypeScript version)
     VAD_THRESHOLD = float(os.getenv('VAD_THRESHOLD', 0.5))
     VAD_PREFIX_PADDING_MS = int(os.getenv('VAD_PREFIX_PADDING_MS', 300))
-    VAD_SILENCE_DURATION_MS = int(os.getenv('VAD_SILENCE_DURATION_MS', 600))
+    VAD_SILENCE_DURATION_MS = int(os.getenv('VAD_SILENCE_DURATION_MS', 300))  # Reduced from 600ms to 300ms for faster response
     
     # Paths (matching TypeScript directory structure)
     DATA_DIR = 'data/calls'  # Base directory for backward compatibility

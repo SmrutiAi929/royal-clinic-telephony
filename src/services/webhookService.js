@@ -77,15 +77,21 @@ class WebhookService {
 
   /**
    * Format timestamp to Single Interface format: YYYY-MM-DD HH:mm:ss (no milliseconds)
+   * Converts UTC to IST (UTC+5:30)
    */
   formatTimestamp(timestamp) {
     const date = new Date(timestamp);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const seconds = String(date.getSeconds()).padStart(2, '0');
+    
+    // Convert UTC to IST (UTC+5:30)
+    const istOffset = 5.5 * 60 * 60 * 1000; // 5 hours 30 minutes in milliseconds
+    const istDate = new Date(date.getTime() + istOffset);
+    
+    const year = istDate.getUTCFullYear();
+    const month = String(istDate.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(istDate.getUTCDate()).padStart(2, '0');
+    const hours = String(istDate.getUTCHours()).padStart(2, '0');
+    const minutes = String(istDate.getUTCMinutes()).padStart(2, '0');
+    const seconds = String(istDate.getUTCSeconds()).padStart(2, '0');
     
     return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
   }
@@ -436,7 +442,13 @@ class WebhookService {
     }
 
     // Count matches across all messages
-    for (const message of userMessages) {
+    // Track which messages match which languages
+    const messageLanguageMatches = {};
+    for (let i = 0; i < userMessages.length; i++) {
+      messageLanguageMatches[i] = {};
+    }
+
+    userMessages.forEach((message, messageIndex) => {
       const messageLower = message.toLowerCase();
       
       for (const [language, patterns] of Object.entries(wordPatterns)) {
@@ -444,25 +456,65 @@ class WebhookService {
         const matchCount = patterns.filter(pattern => pattern.test(messageLower)).length;
         if (matchCount > 0) {
           languageMatchCounts[language] += matchCount;
+          messageLanguageMatches[messageIndex][language] = matchCount;
+        }
+      }
+    });
+
+    // Count how many messages contain each language (for percentage calculation)
+    const languageMessageCounts = {};
+    for (const language of Object.keys(wordPatterns)) {
+      languageMessageCounts[language] = 0;
+    }
+
+    for (const messageIndex in messageLanguageMatches) {
+      const matches = messageLanguageMatches[messageIndex];
+      for (const language in matches) {
+        if (matches[language] > 0) {
+          languageMessageCounts[language] = (languageMessageCounts[language] || 0) + 1;
         }
       }
     }
 
-    // Find language with most matches
-    const dominantLanguage = Object.entries(languageMatchCounts)
+    // Calculate percentage of messages in each language
+    const languagePercentages = {};
+    for (const [language, count] of Object.entries(languageMessageCounts)) {
+      languagePercentages[language] = (count / totalMessages) * 100;
+    }
+
+    // Find languages with >= 75% of messages
+    const languagesAboveThreshold = Object.entries(languagePercentages)
+      .filter(([lang, percent]) => percent >= 75)
+      .sort((a, b) => b[1] - a[1]); // Sort by percentage descending
+
+    if (languagesAboveThreshold.length > 0) {
+      // If multiple languages are >= 75%, return both (comma-separated)
+      if (languagesAboveThreshold.length > 1) {
+        const languages = languagesAboveThreshold.map(([lang]) => lang).join(',');
+        console.log(`[Language Detection] Multiple languages >= 75%: ${languages}`);
+        return languages;
+      } else {
+        const [language, percentage] = languagesAboveThreshold[0];
+        console.log(`[Language Detection] ${language}: ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Above 75% threshold`);
+        return language;
+      }
+    }
+
+    // If no language >= 75%, find the dominant one
+    const dominantLanguage = Object.entries(languagePercentages)
       .reduce((a, b) => a[1] > b[1] ? a : b, ['english', 0]);
 
-    const [language, matchCount] = dominantLanguage;
+    const [language, percentage] = dominantLanguage;
 
-    // Require at least 3 word pattern matches to classify as regional language
-    // This prevents false positives from single words like "ji" in English conversations
-    const MIN_MATCHES = 3;
+    // Require at least 75% of messages to classify as regional language
+    // This prevents false positives from mixed conversations
+    const THRESHOLD = 75;
     
-    if (matchCount >= MIN_MATCHES) {
-      console.log(`[Language Detection] Word patterns detected: ${language} (${matchCount} matches, above ${MIN_MATCHES} threshold)`);
+    if (percentage >= THRESHOLD) {
+      console.log(`[Language Detection] ${language}: ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Above ${THRESHOLD}% threshold`);
       return language;
     } else {
-      console.log(`[Language Detection] Word patterns insufficient: ${language} has ${matchCount} matches (below ${MIN_MATCHES} threshold), defaulting to English`);
+      console.log(`[Language Detection] Highest: ${language} at ${percentage.toFixed(1)}% (${languageMessageCounts[language]}/${totalMessages} messages) - Below ${THRESHOLD}% threshold, defaulting to English`);
       return "english";
     }
   }
@@ -845,4 +897,5 @@ class WebhookService {
 }
 
 module.exports = WebhookService;
+
 
