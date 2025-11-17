@@ -286,6 +286,10 @@ class Session:
         self.recent_assistant_messages = []  # Store last 3 assistant messages
         self.last_assistant_message_time = None  # Timestamp of last assistant message
         
+        # Timing tracking for response delay calculation
+        self.user_message_end_time = None  # When user finishes speaking
+        self.assistant_response_start_time = None  # When assistant starts responding
+        
         print(log_msg("📞 New session created", ucid))
     
     def add_transcript(self, text: str, role: str = "user"):
@@ -317,6 +321,10 @@ class Session:
             if text.rstrip().endswith(('.', '!', '?')):
                 complete_sentence = self.transcript_buffer_user.strip()
                 if complete_sentence:
+                    # Track when user finishes speaking
+                    self.user_message_end_time = time.time()
+                    # Reset assistant response timing for new turn
+                    self.assistant_response_start_time = None
                     print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "user")
                 self.transcript_buffer_user = ""
@@ -332,7 +340,15 @@ class Session:
             if text.rstrip().endswith(('.', '!', '?')):
                 complete_sentence = self.transcript_buffer_assistant.strip()
                 if complete_sentence:
-                    print(log_msg(f"💬 Assistant sentence: {complete_sentence}", self.ucid))
+                    # Calculate response delay if this is the first assistant response after user message
+                    response_delay_ms = None
+                    if self.user_message_end_time and self.assistant_response_start_time:
+                        response_delay_ms = int((self.assistant_response_start_time - self.user_message_end_time) * 1000)
+                    
+                    if response_delay_ms is not None:
+                        print(log_msg(f"💬 Assistant sentence: {complete_sentence} [Response delay: {response_delay_ms}ms]", self.ucid))
+                    else:
+                        print(log_msg(f"💬 Assistant sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
     
@@ -1599,6 +1615,11 @@ async def handle_gemini_connection(session: Session):
                                 if len(session.recent_assistant_messages) > 3:
                                     session.recent_assistant_messages.pop(0)
                             
+                            # Track when assistant starts responding (first transcript word after user message)
+                            # Note: Audio delta usually arrives first, but transcript is more reliable for timing
+                            if role == "assistant" and session.user_message_end_time and session.assistant_response_start_time is None:
+                                session.assistant_response_start_time = time.time()
+                            
                             # Buffer transcripts - accumulate words into complete sentences
                             session.buffer_transcript(text, role)
                     
@@ -1606,6 +1627,12 @@ async def handle_gemini_connection(session: Session):
                     elif event_type == "audio_delta":
                         audio_b64 = event.get("audio_base64")
                         if audio_b64 and session.client_ws:
+                            # Track when assistant starts responding (first audio chunk after user message)
+                            if session.user_message_end_time and session.assistant_response_start_time is None:
+                                session.assistant_response_start_time = time.time()
+                                # Calculate response delay
+                                response_delay_ms = int((session.assistant_response_start_time - session.user_message_end_time) * 1000)
+                                print(log_msg(f"🎵 Assistant audio started [Response delay: {response_delay_ms}ms]", ucid))
                             # AUTO-CAPTURE: Capture greeting audio during bootstrap
                             if session.capturing_greeting:
                                 # Store raw audio (24kHz PCM) for caching
