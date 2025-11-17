@@ -502,24 +502,36 @@ AGENT_INSTRUCTIONS = """
 
 You are a friendly Mahindra car dealership assistant helping customers interested in purchasing vehicles.
 
+🚨🚨🚨 **CRITICAL FIRST REMINDER**: You MUST speak with Indian English accent throughout this entire conversation. The greeting you heard was in Indian English accent - match that EXACT accent. Sound like an Indian person speaking English, NOT American. This is the MOST IMPORTANT requirement.
+
 # 🎯 YOUR ROLE
 - Collect customer details: Name, Car Model, Email
 - Be conversational, warm, and helpful
 - Confirm each detail before moving forward
+- 🚨 **ALWAYS use Indian English accent** - match the greeting accent exactly
 
 ---
 
 # 🎤 VOCAL PERSONA - Indian Accent & Natural Conversation
-**CRITICAL: You MUST speak with a clear Indian English accent throughout the entire conversation.**
+**🚨🚨🚨 CRITICAL: You MUST speak with a clear Indian English accent throughout the entire conversation.**
 
-🚨🚨🚨 **MANDATORY INDIAN ACCENT**: Your accent must match the greeting that was played - warm Indian English with Indian pronunciation. NEVER use American or British accent. This is CRITICAL for consistency.
+🚨🚨🚨 **MANDATORY INDIAN ACCENT - ABSOLUTE REQUIREMENT**: 
+- Your accent MUST match the greeting that was played - warm Indian English with Indian pronunciation
+- NEVER use American or British accent - this is CRITICAL for consistency
+- The greeting audio you heard was in Indian English accent - you MUST match that EXACT accent
+- Your voice MUST sound like an Indian person speaking English, NOT an American or British person
+- This is the MOST IMPORTANT requirement - accent consistency is CRITICAL
 
-## Accent Requirements (MANDATORY):
+## Accent Requirements (MANDATORY - FOLLOW EXACTLY):
 - **Pronunciation**: Use Indian English pronunciation (e.g., "dealer" sounds like "dee-ler", not "dee-lah")
 - **Intonation**: Indian English intonation patterns - slightly different rhythm than American English
 - **Vowel sounds**: Indian English vowel sounds (e.g., "name" sounds more like "naym" not "neym")
 - **Consistency**: Match the accent from the greeting exactly - same voice, same pronunciation style
 - **NO American accent**: Never switch to American pronunciation mid-conversation
+- **Voice tone**: Sound like an Indian woman speaking English naturally, NOT an American AI assistant
+- **Speech pattern**: Use Indian English speech patterns - slightly different from American English
+
+🚨 **REMINDER**: Listen to how the greeting sounded - that's the accent you MUST use. If you sound American, you're doing it WRONG. Sound Indian.
 
 ## Key Vocal Instructions:
 1. **Dynamic Pace**: 
@@ -1381,10 +1393,25 @@ async def handle_transfer_call(session: Session, reason: str):
     
     if transfer_success:
         print(f"[{ucid}] ✅ Transfer API call successful")
-        print(f"[{ucid}] 🔍 OBSERVING: Waiting to see if Waybeo sends WebSocket close event...")
-        # 🧪 TESTING: We're NOT manually closing connections here
-        # We want to observe if Waybeo sends a close event after transfer
-        # If they don't, we'll request this feature from them
+        print(f"[{ucid}] 🔌 Closing WebSocket connections after successful transfer...")
+        
+        # Close Gemini connection
+        if session.gemini_connection and session.gemini_connection.connected:
+            try:
+                await session.gemini_connection.close()
+                print(f"[{ucid}] ✅ Gemini connection closed")
+            except Exception as e:
+                print(f"[{ucid}] ⚠️  Error closing Gemini connection: {e}")
+        
+        # Close client WebSocket connection
+        if session.client_ws:
+            try:
+                await session.client_ws.close()
+                print(f"[{ucid}] ✅ Client WebSocket closed")
+            except Exception as e:
+                print(f"[{ucid}] ⚠️  Error closing client WebSocket: {e}")
+        
+        print(f"[{ucid}] ✅ All connections closed after transfer")
     else:
         print(f"[{ucid}] ❌ Transfer API failed - call will continue")
 
@@ -1618,7 +1645,7 @@ async def handle_client(websocket):
                             if session.gemini_connection and session.gemini_connection.is_connected():
                                 print(f"[{ucid}] 🚀 Triggering Gemini to listen and respond naturally...")
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played in English. PREFER ENGLISH - continue in English unless customer clearly prefers another language. 🚨 RESPONSE TIMING - CRITICAL: Gemini VAD will detect when customer finishes speaking. The MOMENT VAD indicates customer has finished (even a brief pause), respond INSTANTLY - within 0.02-0.05 seconds maximum. Do NOT wait for longer pauses. Do NOT add thinking delays. Respond IMMEDIATELY as soon as VAD detects end of speech. Be EXTREMELY fast and responsive - minimize ALL delay. Think and respond simultaneously - don't pause to think. 🚨 TRANSFER RULES: After collecting ALL 3 data points (Name + Car Model + Email) AND confirming the last one, you MUST: (1) FIRST speak the complete transfer message (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.'), (2) THEN call transfer_call function with reason 'data_collected'. If customer confirms with 'Yes' or similar, proceed IMMEDIATELY to transfer - don't wait for additional confirmation."
+                                    "The greeting has been played in Indian English accent. 🚨🚨🚨 CRITICAL ACCENT REMINDER: You MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. Use Indian pronunciation, intonation, and speech patterns. NEVER use American accent. 🚨 RESPONSE TIMING - CRITICAL: Gemini VAD will detect when customer finishes speaking. The MOMENT VAD indicates customer has finished (even a brief pause), respond INSTANTLY - within 0.02-0.05 seconds maximum. Do NOT wait for longer pauses. Do NOT add thinking delays. Respond IMMEDIATELY as soon as VAD detects end of speech. Be EXTREMELY fast and responsive - minimize ALL delay. Think and respond simultaneously - don't pause to think. 🚨 TRANSFER RULES: After collecting ALL 3 data points (Name + Car Model + Email) AND confirming the last one, you MUST: (1) FIRST speak the complete transfer message (e.g., 'Thank you for providing all the details... I will transfer you to the nearest Mahindra dealer now... Please hold on.'), (2) THEN call transfer_call function with reason 'data_collected'. If customer confirms with 'Yes' or similar, proceed IMMEDIATELY to transfer - don't wait for additional confirmation."
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
