@@ -405,14 +405,25 @@ class Session:
                         print(log_msg(f"💬 Assistant sentence: {complete_sentence}", self.ucid))
                     
                     # Check if this is a question (ends with ?) - set timeout for user response
+                    # Only set timeout if user hasn't responded recently (within last 1 second)
                     if complete_sentence.rstrip().endswith('?'):
-                        self.last_question_time = time.time()
-                        # Cancel any existing timeout task
-                        if self.timeout_task:
-                            self.timeout_task.cancel()
-                        # Schedule timeout check after 2 seconds
-                        self.timeout_task = asyncio.create_task(self._handle_response_timeout())
-                        print(log_msg(f"⏱️  Question detected - timeout check scheduled (2s prompt, 5s transfer)", self.ucid))
+                        # Don't set timeout if user just responded (within 1 second)
+                        should_set_timeout = True
+                        if self.user_message_end_time:
+                            time_since_user_response = time.time() - self.user_message_end_time
+                            if time_since_user_response < 1.0:
+                                # User responded recently - don't set aggressive timeout
+                                should_set_timeout = False
+                                print(log_msg(f"⏱️  Question detected but user responded recently ({int(time_since_user_response*1000)}ms ago) - skipping timeout", self.ucid))
+                        
+                        if should_set_timeout:
+                            self.last_question_time = time.time()
+                            # Cancel any existing timeout task
+                            if self.timeout_task:
+                                self.timeout_task.cancel()
+                            # Schedule timeout check after 3 seconds (increased from 2s for natural flow)
+                            self.timeout_task = asyncio.create_task(self._handle_response_timeout())
+                            print(log_msg(f"⏱️  Question detected - timeout check scheduled (3s prompt, 6s transfer)", self.ucid))
                     
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
@@ -434,12 +445,12 @@ class Session:
     async def _handle_response_timeout(self):
         """
         Handle timeout when user doesn't respond to assistant's question.
-        - After 2 seconds: Prompt user again or proceed
-        - After 5 seconds total: Transfer if data collected
+        - After 3 seconds: Prompt user again or proceed
+        - After 6 seconds total: Transfer if data collected
         """
         try:
-            # Wait 2 seconds for user response
-            await asyncio.sleep(2.0)
+            # Wait 3 seconds for user response (increased from 2s for natural conversation flow)
+            await asyncio.sleep(3.0)
             
             # Check if user responded (timeout was cancelled)
             if self.timeout_task and self.timeout_task.cancelled():
@@ -460,20 +471,20 @@ class Session:
                 print(log_msg(f"✅ User responded after timeout check - cancelling", self.ucid))
                 return
             
-            # No response after 2 seconds - prompt agent to proceed or re-prompt
-            print(log_msg(f"⏱️  No user response after 2s - prompting agent to proceed", self.ucid))
+            # No response after 3 seconds - prompt agent to proceed or re-prompt
+            print(log_msg(f"⏱️  No user response after 3s - prompting agent to proceed", self.ucid))
             
             if self.gemini_connection and self.gemini_connection.connected:
                 try:
                     # Send instruction to agent to proceed or re-prompt
                     await self.gemini_connection.send_text(
-                        "🚨 TIMEOUT: No user response detected after 2 seconds. If you have collected all 3 data points (Name + Car Model + Email), proceed immediately to transfer. If data is incomplete, re-prompt the user once more, then proceed to transfer within 3 seconds regardless."
+                        "🚨 TIMEOUT: No user response detected after 3 seconds. If you have collected all 3 data points (Name + Car Model + Email), proceed immediately to transfer. If data is incomplete, re-prompt the user once more, then proceed to transfer within 3 seconds regardless."
                     )
                     print(log_msg(f"📤 Timeout instruction sent to agent", self.ucid))
                 except Exception as e:
                     print(log_msg(f"⚠️  Error sending timeout instruction: {e}", self.ucid))
             
-            # Wait additional 3 seconds (total 5 seconds)
+            # Wait additional 3 seconds (total 6 seconds)
             await asyncio.sleep(3.0)
             
             # Check again if user responded
@@ -490,20 +501,20 @@ class Session:
                     user_responded = True
             
             if user_responded:
-                print(log_msg(f"✅ User responded after 5s timeout - cancelling", self.ucid))
+                print(log_msg(f"✅ User responded after 6s timeout - cancelling", self.ucid))
                 return
             
-            # After 5 seconds total - force transfer if data collected
-            print(log_msg(f"⏱️  No user response after 5s - checking if transfer needed", self.ucid))
+            # After 6 seconds total - force transfer if data collected
+            print(log_msg(f"⏱️  No user response after 6s - checking if transfer needed", self.ucid))
             
             # Check if we have all data points by examining recent transcripts
             # This is a fallback - the agent should handle transfer, but we ensure it happens
             if self.gemini_connection and self.gemini_connection.connected:
                 try:
                     await self.gemini_connection.send_text(
-                        "🚨 CRITICAL TIMEOUT: 5 seconds elapsed with no user response. If you have Name + Car Model + Email, transfer IMMEDIATELY. If data is incomplete, transfer anyway and note that expert callback is needed."
+                        "🚨 CRITICAL TIMEOUT: 6 seconds elapsed with no user response. If you have Name + Car Model + Email, transfer IMMEDIATELY. If data is incomplete, transfer anyway and note that expert callback is needed."
                     )
-                    print(log_msg(f"📤 Force transfer instruction sent after 5s timeout", self.ucid))
+                    print(log_msg(f"📤 Force transfer instruction sent after 6s timeout", self.ucid))
                 except Exception as e:
                     print(log_msg(f"⚠️  Error sending force transfer instruction: {e}", self.ucid))
                     
