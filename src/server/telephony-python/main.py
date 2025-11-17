@@ -296,6 +296,8 @@ class Session:
         # Timeout tracking for user responses
         self.last_question_time = None  # When assistant asked last question
         self.timeout_task = None  # Background task for timeout handling
+        self.reprompt_count = 0  # Track how many times we've re-prompted for current question
+        self.last_question_text = None  # Track the last question asked to detect repeats
         
         print(log_msg("📞 New session created", ucid))
     
@@ -358,11 +360,12 @@ class Session:
                     else:
                         print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "user")
-                    # User responded - cancel timeout task
+                    # User responded - cancel timeout task and reset reprompt count
                     if self.timeout_task:
                         self.timeout_task.cancel()
                         self.timeout_task = None
-                        print(log_msg(f"✅ User responded - timeout cancelled", self.ucid))
+                    self.reprompt_count = 0  # Reset reprompt count when user responds
+                    print(log_msg(f"✅ User responded - timeout cancelled, reprompt count reset", self.ucid))
                 self.transcript_buffer_user = ""
             else:
                 # User input without punctuation - still counts as response for timeout
@@ -371,7 +374,8 @@ class Session:
                     if self.user_last_word_time and self.user_last_word_time > self.last_question_time:
                         self.timeout_task.cancel()
                         self.timeout_task = None
-                        print(log_msg(f"✅ User input detected (no punctuation) - timeout cancelled", self.ucid))
+                        self.reprompt_count = 0  # Reset reprompt count when user responds
+                        print(log_msg(f"✅ User input detected (no punctuation) - timeout cancelled, reprompt count reset", self.ucid))
         else:
             # Add to assistant buffer
             if self.transcript_buffer_assistant:
@@ -407,6 +411,12 @@ class Session:
                     # Check if this is a question (ends with ?) - set timeout for user response
                     # Only set timeout if user hasn't responded recently (within last 1 second)
                     if complete_sentence.rstrip().endswith('?'):
+                        # Check if this is a confirmation question (like "Did I get that correctly?")
+                        is_confirmation = any(phrase in complete_sentence.lower() for phrase in [
+                            "did i get", "is that correct", "is that right", "did i hear", 
+                            "correct", "right", "सही", "क्या यह सही"
+                        ])
+                        
                         # Don't set timeout if user just responded (within 1 second)
                         should_set_timeout = True
                         if self.user_message_end_time:
@@ -416,14 +426,30 @@ class Session:
                                 should_set_timeout = False
                                 print(log_msg(f"⏱️  Question detected but user responded recently ({int(time_since_user_response*1000)}ms ago) - skipping timeout", self.ucid))
                         
+                        # Don't set timeout for confirmation questions - they're just verifying, not collecting new data
+                        if is_confirmation:
+                            should_set_timeout = False
+                            print(log_msg(f"⏱️  Confirmation question detected - skipping timeout (user will respond naturally)", self.ucid))
+                        
+                        # Check if this is the same question as before (repeated)
+                        if self.last_question_text == complete_sentence:
+                            # Same question repeated - don't set another timeout
+                            should_set_timeout = False
+                            print(log_msg(f"⏱️  Same question repeated - skipping timeout to prevent loop", self.ucid))
+                        
                         if should_set_timeout:
                             self.last_question_time = time.time()
+                            self.last_question_text = complete_sentence
+                            self.reprompt_count = 0  # Reset reprompt count for new question
                             # Cancel any existing timeout task
                             if self.timeout_task:
                                 self.timeout_task.cancel()
                             # Schedule timeout check after 3 seconds (increased from 2s for natural flow)
                             self.timeout_task = asyncio.create_task(self._handle_response_timeout())
                             print(log_msg(f"⏱️  Question detected - timeout check scheduled (3s prompt, 6s transfer)", self.ucid))
+                        else:
+                            # Update question text even if timeout not set
+                            self.last_question_text = complete_sentence
                     
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
@@ -472,17 +498,22 @@ class Session:
                 return
             
             # No response after 3 seconds - prompt agent to re-prompt (but don't transfer unless all data collected)
-            print(log_msg(f"⏱️  No user response after 3s - prompting agent to re-prompt", self.ucid))
-            
-            if self.gemini_connection and self.gemini_connection.connected:
-                try:
-                    # Send instruction to agent to re-prompt (but only transfer if all 3 data points collected)
-                    await self.gemini_connection.send_text(
-                        "🚨 TIMEOUT: No user response detected after 3 seconds. Re-prompt the user for the current data point you're asking for. 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
-                    )
-                    print(log_msg(f"📤 Timeout instruction sent to agent", self.ucid))
-                except Exception as e:
-                    print(log_msg(f"⚠️  Error sending timeout instruction: {e}", self.ucid))
+            # Only re-prompt once per question to prevent loops
+            if self.reprompt_count >= 1:
+                print(log_msg(f"⏱️  No user response after 3s but already re-prompted once - waiting longer", self.ucid))
+            else:
+                print(log_msg(f"⏱️  No user response after 3s - prompting agent to re-prompt (attempt {self.reprompt_count + 1})", self.ucid))
+                self.reprompt_count += 1
+                
+                if self.gemini_connection and self.gemini_connection.connected:
+                    try:
+                        # Send instruction to agent to re-prompt (but only transfer if all 3 data points collected)
+                        await self.gemini_connection.send_text(
+                            "🚨 TIMEOUT: No user response detected after 3 seconds. Ask the question ONE MORE TIME in a slightly different way, then wait for response. 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
+                        )
+                        print(log_msg(f"📤 Timeout instruction sent to agent", self.ucid))
+                    except Exception as e:
+                        print(log_msg(f"⚠️  Error sending timeout instruction: {e}", self.ucid))
             
             # Wait additional 3 seconds (total 6 seconds)
             await asyncio.sleep(3.0)
