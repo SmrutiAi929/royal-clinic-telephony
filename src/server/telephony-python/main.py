@@ -73,15 +73,15 @@ Path(Config.DATA_DIR).mkdir(parents=True, exist_ok=True)
 
 class CachedAudioPlayer:
     """
-    Plays pre-recorded greeting audio instantly when call connects.
+    Plays pre-recorded audio (greeting and transfer messages) instantly.
     
     SMART AUTO-CAPTURE:
-    - First call: Gemini generates greeting naturally → captured and saved
-    - Subsequent calls: Cached greeting plays instantly (<1 sec)
+    - First call: Gemini generates audio naturally → captured and saved
+    - Subsequent calls: Cached audio plays instantly (<1 sec)
     - Perfect voice consistency (same model, same API)
     
     Benefits:
-    - Instant greeting (no 1-2 second wait for Gemini)
+    - Instant playback (no 1-2 second wait for Gemini)
     - Zero setup (automatic bootstrap)
     - Perfect voice match (captured from live API)
     - Built-in fallback (if cache fails, Gemini generates)
@@ -100,6 +100,13 @@ class CachedAudioPlayer:
         else:
             print(f"ℹ️  No cached greeting yet - will auto-capture from first call")
             print(f"   First call will bootstrap the cache automatically")
+        
+        # Check for cached transfer messages
+        transfer_files = list(self.CACHE_DIR.glob("transfer_*.pcm"))
+        if transfer_files:
+            print(f"✅ Found {len(transfer_files)} cached transfer message(s)")
+        else:
+            print(f"ℹ️  No cached transfer messages yet - will auto-capture from first transfer")
     
     def get_greeting(self) -> Optional[bytes]:
         """
@@ -154,6 +161,70 @@ class CachedAudioPlayer:
         except Exception as e:
             print(f"❌ Error saving greeting: {e}")
             return False
+    
+    def get_transfer_message(self, language: str = "english") -> Optional[bytes]:
+        """
+        Load cached transfer message audio for specified language.
+        
+        Args:
+            language: Language code (english, hindi, telugu, etc.)
+            
+        Returns:
+            Audio bytes (24kHz, 16-bit mono PCM) or None if not found
+        """
+        transfer_file = self.CACHE_DIR / f"transfer_{language}.pcm"
+        
+        if not transfer_file.exists():
+            # Fallback to English if language-specific not found
+            if language != "english":
+                transfer_file = self.CACHE_DIR / "transfer_english.pcm"
+                if not transfer_file.exists():
+                    return None
+            else:
+                return None
+        
+        try:
+            with open(transfer_file, 'rb') as f:
+                audio_data = f.read()
+            
+            if len(audio_data) == 0:
+                print(f"⚠️  Transfer message file is empty")
+                return None
+            
+            print(f"✅ Loaded transfer message ({language}): {len(audio_data)} bytes ({len(audio_data)/1024:.1f} KB)")
+            return audio_data
+            
+        except Exception as e:
+            print(f"❌ Error loading transfer message: {e}")
+            return None
+    
+    def save_transfer_message(self, audio_data: bytes, language: str = "english") -> bool:
+        """
+        Save captured transfer message audio for future use.
+        
+        This is called automatically when we capture transfer message from Gemini.
+        
+        Args:
+            audio_data: Raw PCM audio from Gemini (24kHz, 16-bit mono)
+            language: Language code (english, hindi, telugu, etc.)
+            
+        Returns:
+            True if saved successfully, False otherwise
+        """
+        transfer_file = self.CACHE_DIR / f"transfer_{language}.pcm"
+        
+        try:
+            with open(transfer_file, 'wb') as f:
+                f.write(audio_data)
+            
+            print(f"✅ Transfer message cached ({language}): {transfer_file}")
+            print(f"   Size: {len(audio_data)} bytes ({len(audio_data)/1024:.1f} KB)")
+            print(f"   Future transfers will use this cached message (instant!)")
+            return True
+            
+        except Exception as e:
+            print(f"❌ Error saving transfer message: {e}")
+            return False
 
 
 # Initialize cached audio player
@@ -190,6 +261,12 @@ class Session:
         self.capturing_greeting = False
         self.greeting_audio_buffer = b''  # Buffer to accumulate greeting audio
         self.greeting_transcript = ""  # Track what Gemini says for verification
+        
+        # AUTO-CAPTURE: Track transfer message capture
+        self.capturing_transfer_message = False
+        self.transfer_message_audio_buffer = b''  # Buffer to accumulate transfer message audio
+        self.transfer_message_transcript = ""  # Track what Gemini says for verification
+        self.detected_language = "english"  # Language detected for transfer message
         
         # Track recent assistant messages to verify transfer message was spoken
         self.recent_assistant_messages = []  # Store last 3 assistant messages
@@ -1222,53 +1299,62 @@ async def handle_transfer_call(session: Session, reason: str):
     session.transfer_requested = True
     print(f"[{ucid}] 🔄 Transfer requested - Reason: {reason}")
     
-    # Check if transfer message was spoken recently (within last 3 seconds)
-    # This is for logging/warning only - transfer will ALWAYS proceed regardless
-    transfer_message_keywords = [
-        "transfer", "dealer", "डीलर", "जोड़ती", "connect", "कनेक्ट",
-        "hold", "wait", "प्रतीक्षा", "वेच", "hold on", "please wait",
-        "thank you for", "धन्यवाद", "connecting", "जोड़ रहे", "जोड़ती हूं"
-    ]
+    # Detect language from recent assistant messages to use correct cached transfer message
+    detected_language = "english"  # Default
+    if session.recent_assistant_messages:
+        # Check last few messages for language indicators
+        recent_text = " ".join([msg["text"] for msg in session.recent_assistant_messages[-3:]])
+        if any(char >= '\u0900' and char <= '\u097F' for char in recent_text):
+            detected_language = "hindi"
     
-    recent_message_found = False
-    if session.last_assistant_message_time and (time.time() - session.last_assistant_message_time) < 3:
-        # Check recent messages for transfer keywords
-        for msg in session.recent_assistant_messages:
-            msg_lower = msg["text"].lower()
-            if any(keyword.lower() in msg_lower for keyword in transfer_message_keywords):
-                recent_message_found = True
-                print(f"[{ucid}] ✅ Transfer message detected in recent assistant message: \"{msg['text'][:50]}...\"")
-                break
-    
-    # Set delay based on whether message was detected
-    # Transfer will ALWAYS proceed - this is just for optimal timing
-    if not recent_message_found:
-        print(f"[{ucid}] ⚠️  WARNING: Transfer function called but no transfer message detected in recent assistant messages!")
-        print(f"[{ucid}]    This may indicate the message wasn't spoken before transfer. Recent messages:")
-        for msg in session.recent_assistant_messages:
-            print(f"[{ucid}]      - \"{msg['text'][:80]}...\"")
-        print(f"[{ucid}]    ⚠️  Adding extra delay (8s) to allow agent to speak transfer message if not already spoken...")
-        print(f"[{ucid}]    ⚠️  NOTE: Transfer will proceed regardless - this delay is just to optimize timing")
-        # Add extra delay if message wasn't detected - give agent time to speak it
-        speech_completion_delay = 8  # Increased delay to allow message to be spoken
+    # Try to play cached transfer message instantly
+    cached_transfer_audio = cached_audio_player.get_transfer_message(detected_language)
+    if cached_transfer_audio:
+        print(f"[{ucid}] 🎤 Playing cached transfer message ({detected_language}) instantly!")
+        await session.play_cached_audio(cached_transfer_audio, f"Transfer message ({detected_language}, cached)")
+        # Reduced delay: just enough for cached audio to finish playing (~1-2 seconds)
+        speech_completion_delay = 1.5
+        print(f"[{ucid}] ✅ Cached transfer message played - using short delay ({speech_completion_delay}s)")
     else:
-        speech_completion_delay = 5  # Normal delay if message was detected
-        print(f"[{ucid}] ✅ Transfer message was detected - using standard delay (5s)")
+        # No cached message - check if Gemini is currently speaking transfer message
+        transfer_message_keywords = [
+            "transfer", "dealer", "डीलर", "जोड़ती", "connect", "कनेक्ट",
+            "hold", "wait", "प्रतीक्षा", "वेच", "hold on", "please wait",
+            "thank you for", "धन्यवाद", "connecting", "जोड़ रहे", "जोड़ती हूं"
+        ]
+        
+        recent_message_found = False
+        if session.last_assistant_message_time and (time.time() - session.last_assistant_message_time) < 3:
+            # Check recent messages for transfer keywords
+            for msg in session.recent_assistant_messages:
+                msg_lower = msg["text"].lower()
+                if any(keyword.lower() in msg_lower for keyword in transfer_message_keywords):
+                    recent_message_found = True
+                    print(f"[{ucid}] ✅ Transfer message detected in recent assistant message: \"{msg['text'][:50]}...\"")
+                    break
+        
+        # Set delay based on whether message was detected
+        if not recent_message_found:
+            print(f"[{ucid}] ⚠️  No cached transfer message and no recent transfer message detected")
+            print(f"[{ucid}]    Using shorter delay (2s) - Gemini may still be generating")
+            speech_completion_delay = 2  # Reduced from 8s to 2s
+        else:
+            speech_completion_delay = 1.5  # Reduced from 5s to 1.5s
+            print(f"[{ucid}] ✅ Transfer message was detected - using short delay ({speech_completion_delay}s)")
     
     # Save any transcript data collected so far
     save_transcript(session)
     session.transcript_saved = True
     print(f"[{ucid}] 💾 Transcript saved before transfer")
     
-    # ⏰ CRITICAL: Add delay to allow agent to finish speaking before transferring
-    # The function call happens while agent is still generating speech
-    # We need to wait for speech to complete before calling Waybeo API
-    # speech_completion_delay is set above based on whether message was detected
-    print(f"[{ucid}] ⏳ Waiting {speech_completion_delay} seconds for agent to complete transfer message...")
+    # ⏰ CRITICAL: Add delay to allow audio to finish playing before transferring
+    # If cached message was played, delay is minimal (1.5s)
+    # If Gemini is generating, delay is slightly longer (2s)
+    print(f"[{ucid}] ⏳ Waiting {speech_completion_delay} seconds for audio to complete...")
     
     await asyncio.sleep(speech_completion_delay)
     
-    print(f"[{ucid}] ✅ Speech completion wait finished - executing transfer now")
+    print(f"[{ucid}] ✅ Audio completion wait finished - executing transfer now")
     
     # Execute transfer API call
     transfer_success = await execute_waybeo_transfer(ucid, reason)
@@ -1327,8 +1413,36 @@ async def handle_gemini_connection(session: Session):
                             if session.capturing_greeting and role == "assistant":
                                 session.greeting_transcript += " " + text
                             
-                            # Track recent assistant messages for transfer verification
+                            # AUTO-CAPTURE: Detect and capture transfer message
                             if role == "assistant":
+                                text_lower = text.lower()
+                                # Detect transfer message keywords
+                                transfer_keywords = [
+                                    "thank you for providing all the details",
+                                    "thank you for all the details",
+                                    "transfer you to the nearest",
+                                    "transfer you to",
+                                    "connecting you to",
+                                    "please hold on",
+                                    "धन्यवाद", "जोड़ती हूं", "डीलर", "प्रतीक्षा"
+                                ]
+                                
+                                # Check if this looks like a transfer message
+                                if any(keyword in text_lower for keyword in transfer_keywords):
+                                    if not session.capturing_transfer_message:
+                                        print(f"[{ucid}] 🎯 Transfer message detected - starting capture")
+                                        session.capturing_transfer_message = True
+                                        session.transfer_message_audio_buffer = b''
+                                        session.transfer_message_transcript = ""
+                                        # Detect language from text (simple detection)
+                                        if any(char >= '\u0900' and char <= '\u097F' for char in text):
+                                            session.detected_language = "hindi"
+                                        else:
+                                            session.detected_language = "english"
+                                    
+                                    session.transfer_message_transcript += " " + text
+                                
+                                # Track recent assistant messages for transfer verification
                                 session.recent_assistant_messages.append({
                                     "text": text,
                                     "timestamp": time.time()
@@ -1350,6 +1464,12 @@ async def handle_gemini_connection(session: Session):
                                 # Store raw audio (24kHz PCM) for caching
                                 audio_bytes = base64.b64decode(audio_b64)
                                 session.greeting_audio_buffer += audio_bytes
+                            
+                            # AUTO-CAPTURE: Capture transfer message audio
+                            if session.capturing_transfer_message:
+                                # Store raw audio (24kHz PCM) for caching
+                                audio_bytes = base64.b64decode(audio_b64)
+                                session.transfer_message_audio_buffer += audio_bytes
                             
                             # Process audio: 24kHz → 8kHz with librosa
                             samples_8k = audio_processor.process_output_audio(audio_b64)
@@ -1378,6 +1498,24 @@ async def handle_gemini_connection(session: Session):
                             
                             # Stop capturing (only needed once)
                             session.capturing_greeting = False
+                        
+                        # AUTO-CAPTURE: Save transfer message if captured
+                        if session.capturing_transfer_message:
+                            print(f"[{ucid}] 📦 Transfer message captured!")
+                            print(f"[{ucid}]    Language: {session.detected_language}")
+                            print(f"[{ucid}]    Transcript: \"{session.transfer_message_transcript.strip()}\"")
+                            
+                            # Save for future transfers
+                            if len(session.transfer_message_audio_buffer) > 0:
+                                cached_audio_player.save_transfer_message(
+                                    session.transfer_message_audio_buffer,
+                                    session.detected_language
+                                )
+                            else:
+                                print(f"[{ucid}] ⚠️  No audio captured - transfer message might be empty")
+                            
+                            # Stop capturing
+                            session.capturing_transfer_message = False
                         
                         if event_type == "interrupted":
                             print(f"[{ucid}] 🔄 Model generation interrupted")
