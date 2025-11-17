@@ -699,10 +699,10 @@ class Session:
                 try:
                     # CRITICAL: Stay in the same language - do NOT switch languages during timeout re-prompts
                     language_instruction = f"🚨 CRITICAL: Stay in {self.current_language.upper()} language - DO NOT switch languages. Ask the question in {self.current_language.upper()} only."
-                        await self.gemini_connection.send_text(
-                            f"🚨 CRITICAL TIMEOUT: 11 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
-                        )
-                        print(log_msg(f"📤 Re-prompt instruction sent after 11s timeout (language: {self.current_language})", self.ucid))
+                    await self.gemini_connection.send_text(
+                        f"🚨 CRITICAL TIMEOUT: 11 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
+                    )
+                    print(log_msg(f"📤 Re-prompt instruction sent after 11s timeout (language: {self.current_language})", self.ucid))
                 except Exception as e:
                     print(log_msg(f"⚠️  Error sending force transfer instruction: {e}", self.ucid))
                     
