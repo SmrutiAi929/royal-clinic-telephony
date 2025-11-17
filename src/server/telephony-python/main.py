@@ -21,6 +21,20 @@ from typing import Dict, Optional, List
 import requests
 from pathlib import Path
 
+# Helper function for microsecond-precision timestamps in logs
+def get_timestamp():
+    """Get current timestamp with microsecond precision"""
+    now = datetime.now()
+    return now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]  # Include milliseconds (3 digits)
+
+# Helper function to format log messages with timestamps
+def log_msg(message, ucid=""):
+    """Format log message with timestamp and optional ucid"""
+    ts = get_timestamp()
+    if ucid:
+        return f"[{ts}] [{ucid}] {message}"
+    return f"[{ts}] {message}"
+
 # Suppress warnings from google-genai library  
 warnings.filterwarnings("ignore", message=".*non-text parts.*")
 warnings.filterwarnings("ignore", message=".*non-data parts.*")
@@ -272,7 +286,7 @@ class Session:
         self.recent_assistant_messages = []  # Store last 3 assistant messages
         self.last_assistant_message_time = None  # Timestamp of last assistant message
         
-        print(f"[{ucid}] 📞 New session created")
+        print(log_msg("📞 New session created", ucid))
     
     def add_transcript(self, text: str, role: str = "user"):
         """Add transcript entry (for complete sentences only)"""
@@ -303,7 +317,7 @@ class Session:
             if text.rstrip().endswith(('.', '!', '?')):
                 complete_sentence = self.transcript_buffer_user.strip()
                 if complete_sentence:
-                    print(f"[{self.ucid}] 💬 User sentence: {complete_sentence}")
+                    print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "user")
                 self.transcript_buffer_user = ""
         else:
@@ -318,7 +332,7 @@ class Session:
             if text.rstrip().endswith(('.', '!', '?')):
                 complete_sentence = self.transcript_buffer_assistant.strip()
                 if complete_sentence:
-                    print(f"[{self.ucid}] 💬 Assistant sentence: {complete_sentence}")
+                    print(log_msg(f"💬 Assistant sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
     
@@ -326,13 +340,13 @@ class Session:
         """Flush any remaining buffered transcripts (e.g., at call end)"""
         if self.transcript_buffer_user.strip():
             complete_sentence = self.transcript_buffer_user.strip()
-            print(f"[{self.ucid}] 💬 User sentence (flushed): {complete_sentence}")
+            print(log_msg(f"💬 User sentence (flushed): {complete_sentence}", self.ucid))
             self.add_transcript(complete_sentence, "user")
             self.transcript_buffer_user = ""
         
         if self.transcript_buffer_assistant.strip():
             complete_sentence = self.transcript_buffer_assistant.strip()
-            print(f"[{self.ucid}] 💬 Assistant sentence (flushed): {complete_sentence}")
+            print(log_msg(f"💬 Assistant sentence (flushed): {complete_sentence}", self.ucid))
             self.add_transcript(complete_sentence, "assistant")
             self.transcript_buffer_assistant = ""
     
@@ -549,8 +563,9 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
      - Wait for Gemini VAD to detect when customer finishes speaking - respond IMMEDIATELY when VAD indicates end of speech
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.005 seconds maximum) - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously. Every millisecond counts - respond as fast as humanly possible. Zero delay is the goal.
-   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY (within 0.005 seconds) as soon as VAD detects they've finished. Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish.
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY with ZERO delay - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously. Every microsecond counts - respond as fast as humanly possible. ZERO delay is the goal - respond the instant VAD detects end of speech.
+   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY with ZERO delay as soon as VAD detects they've finished. Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish. NO WAITING - respond immediately.
+   - **Speaking Pace**: You can speak at a comfortable pace. If the customer asks you to slow down or speaks slowly, adjust your pace accordingly. Let them know they can speak slowly if needed: "Please feel free to speak slowly if you need more time."
    
 3. **Emotional Inflection**: 
    - Sound genuinely pleasant and warm for greetings
@@ -654,6 +669,7 @@ If the customer corrects the detail, apologize warmly with natural pauses in the
 **Valid Mahindra Models** (Accept these):
 - Scorpio, Scorpio N, XUV700, XUV300, Thar, Bolero, Bolero Neo, 3XO, 3xo, 380 (normalize to 3XO), Marazzo, XUV400, e-Verito, e2oPlus, KUV100, TUV300, BE6E, XEV 9E, XEV9E, and other Mahindra models
 - **Model Name Variations**: Accept variations like "3xo", "380" (normalize to "3XO"), "BE6E", "XEV 9E", "XEV9E" - these are all valid Mahindra models
+- **🚨 CRITICAL: XEV 9E vs XUV 9E**: The correct Mahindra EV model is **XEV 9E** (with "EV" for Electric Vehicle), NOT "XUV 9E". If customer says "XUV 9E", they likely mean "XEV 9E". Always capture as "XEV 9E" for the latest Mahindra EV model. The other EV model is **BE6E**.
 
 **Non-Mahindra Models** (Reject politely):
 - Hyundai, Maruti, Tata, Toyota, Honda, Ford, Volkswagen, Skoda, Nissan, Renault, Kia, MG, and any other non-Mahindra brands
@@ -963,7 +979,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
    - **🚨 CRITICAL: DO NOT RESPOND BEFORE CUSTOMER SPEAKS** - After greeting, wait for customer to speak first
    - **After customer speaks**: Respond INSTANTLY - Minimize ALL delay, be EXTREMELY fast
    - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
-   - **Gemini VAD will detect when customer finishes** - The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.005 seconds maximum). Zero delay is the goal.
+   - **Gemini VAD will detect when customer finishes** - The MOMENT VAD indicates end of speech, respond INSTANTLY with ZERO delay. NO WAITING - respond immediately. Zero delay is the goal.
    - Do NOT wait for longer pauses - respond IMMEDIATELY as soon as VAD detects end of speech
    - Do NOT add thinking delays - think and respond simultaneously
    - Be EXTREMELY responsive - minimize ALL delay
@@ -1004,7 +1020,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
   - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.005 seconds maximum) - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously. Speed is critical - respond immediately without any delay. Zero delay is the goal.
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY with ZERO delay - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously. Speed is critical - respond immediately without any delay. ZERO delay is the goal - NO WAITING. If customer asks you to slow down or speaks slowly, adjust your pace accordingly.
 
 💡 **WAIT → LISTEN → DETECT LANGUAGE → RESPOND**: After the cached greeting plays, WAIT 1-2 seconds, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT speak before customer speaks. DO NOT interrupt mid-sentence.**
 
@@ -1402,7 +1418,7 @@ async def handle_transfer_call(session: Session, reason: str):
         return
     
     session.transfer_requested = True
-    print(f"[{ucid}] 🔄 Transfer requested - Reason: {reason}")
+    print(log_msg(f"🔄 Transfer requested - Reason: {reason}", ucid))
     
     # Detect language from recent assistant messages to use correct cached transfer message
     detected_language = "english"  # Default
@@ -1415,7 +1431,7 @@ async def handle_transfer_call(session: Session, reason: str):
     # Try to play cached transfer message instantly
     cached_transfer_audio = cached_audio_player.get_transfer_message(detected_language)
     if cached_transfer_audio:
-        print(f"[{ucid}] 🎤 Playing cached transfer message ({detected_language}) instantly!")
+        print(log_msg(f"🎤 Playing cached transfer message ({detected_language}) instantly!", ucid))
         await session.play_cached_audio(cached_transfer_audio, f"Transfer message ({detected_language}, cached)")
         # Reduced delay: just enough for cached audio to finish playing (~1-2 seconds)
         speech_completion_delay = 1.5
@@ -1455,11 +1471,11 @@ async def handle_transfer_call(session: Session, reason: str):
     # ⏰ CRITICAL: Add delay to allow audio to finish playing before transferring
     # If cached message was played, delay is minimal (1.5s)
     # If Gemini is generating, delay is slightly longer (2s)
-    print(f"[{ucid}] ⏳ Waiting {speech_completion_delay} seconds for audio to complete...")
+    print(log_msg(f"⏳ Waiting {speech_completion_delay} seconds for audio to complete...", ucid))
     
     await asyncio.sleep(speech_completion_delay)
     
-    print(f"[{ucid}] ✅ Audio completion wait finished - executing transfer now")
+    print(log_msg("✅ Audio completion wait finished - executing transfer now", ucid))
     
     # Execute transfer API call
     transfer_success = await execute_waybeo_transfer(ucid, reason)
@@ -1520,7 +1536,7 @@ async def handle_gemini_connection(session: Session):
             print(f"[{ucid}] 🚀 Sending initial wait instruction to Gemini...")
             try:
                 await gemini_conn.send_text(
-                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, emails, or common English words like 'Hello', 'Hi', 'Yes', 'No'). 🚨 LANGUAGE DETECTION: Ignore common English words written in different scripts (e.g., 'Hello' in Telugu script 'హలో' is still English). Only detect language from actual conversational words. If customer says only 'Hello' or 'Hi', default to English. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY (within 0.005 seconds maximum). Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish. Do NOT respond before customer speaks. Wait for customer input first. 🚨 TIMEOUT: If no customer input is detected within 2 seconds after greeting finishes, prompt them gently: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
+                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, emails, or common English words like 'Hello', 'Hi', 'Yes', 'No'). 🚨 LANGUAGE DETECTION: Ignore common English words written in different scripts (e.g., 'Hello' in Telugu script 'హలో' is still English). Only detect language from actual conversational words. If customer says only 'Hello' or 'Hi', default to English. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY with ZERO delay. NO WAITING - respond immediately. Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish. Do NOT respond before customer speaks. Wait for customer input first. 🚨 SPEAKING PACE: You can speak at a comfortable pace. If customer asks you to slow down or speaks slowly, adjust your pace accordingly. Let them know they can speak slowly if needed. 🚨 TIMEOUT: If no customer input is detected within 2 seconds after greeting finishes, prompt them gently: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
                 )
                 print(f"[{ucid}] ✅ Initial wait instruction sent to Gemini")
             except Exception as e:
@@ -1561,7 +1577,7 @@ async def handle_gemini_connection(session: Session):
                                 # Check if this looks like a transfer message
                                 if any(keyword in text_lower for keyword in transfer_keywords):
                                     if not session.capturing_transfer_message:
-                                        print(f"[{ucid}] 🎯 Transfer message detected - starting capture")
+                                        print(log_msg("🎯 Transfer message detected - starting capture", ucid))
                                         session.capturing_transfer_message = True
                                         session.transfer_message_audio_buffer = b''
                                         session.transfer_message_transcript = ""
@@ -1649,7 +1665,7 @@ async def handle_gemini_connection(session: Session):
                             session.capturing_transfer_message = False
                         
                         if event_type == "interrupted":
-                            print(f"[{ucid}] 🔄 Model generation interrupted")
+                            print(log_msg("🔄 Model generation interrupted", ucid))
                     
                     # Handle function call
                     elif event_type == "function_call":
@@ -1660,7 +1676,7 @@ async def handle_gemini_connection(session: Session):
                             args = json.loads(arguments)
                             reason = args.get("reason", "data_collected")
                             
-                            print(f"[{ucid}] 🔄 Processing transfer_call - Reason: {reason}")
+                            print(log_msg(f"🔧 Function call: transfer_call - Reason: {reason}", ucid))
                             
                             # Gemini handles function responses differently
                             # Execute transfer in background
@@ -1717,7 +1733,7 @@ async def handle_client(websocket):
                     if greeting_audio:
                         # Cached greeting exists - play it instantly!
                         await asyncio.sleep(1.0)  # Small delay for channel ready
-                        print(f"[{ucid}] 🎤 Playing cached greeting (English)")
+                        print(log_msg("🎤 Playing cached greeting (English)", ucid))
                         await session.play_cached_audio(greeting_audio, "Greeting (English, cached)")
                         
                         # Removed reminder message - it was causing agent to speak multiple times

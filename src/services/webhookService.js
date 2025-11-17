@@ -574,8 +574,9 @@ class WebhookService {
       return "BE6E";
     }
     
-    // Normalize XEV 9E variations
-    if (/^xev\s*9e$/i.test(normalized) || /^xev9e$/i.test(normalized)) {
+    // Normalize XEV 9E variations - CRITICAL: XEV 9E is the correct EV model, NOT XUV 9E
+    // If customer says "XUV 9E", they likely mean "XEV 9E" (the Mahindra EV model)
+    if (/^xev\s*9e$/i.test(normalized) || /^xev9e$/i.test(normalized) || /^xuv\s*9e$/i.test(normalized) || /^xuv9e$/i.test(normalized)) {
       return "XEV 9E";
     }
     

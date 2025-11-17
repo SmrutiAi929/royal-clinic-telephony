@@ -52,7 +52,7 @@ ANALYSIS APPROACH:
 EXTRACTION RULES:
 - **Name**: Look for "My name is...", "I am...", "This is...", "It is..." patterns
 - **Email**: Handle both "user@domain.com" and "user at domain dot com" formats
-- **Car Model**: Extract specific models like "Thar", "Scorpio", "XUV700", "Bolero", "3XO" - CRITICAL: If customer mentions multiple things (e.g., "mini truck" then "Thar"), ALWAYS use the LATEST specific Mahindra model mentioned. If customer says "Thar" after mentioning "mini truck", extract "Thar" NOT "mini truck". Prioritize specific model names over general terms.
+- **Car Model**: Extract specific models like "Thar", "Scorpio", "XUV700", "Bolero", "3XO", "XEV 9E", "BE6E" - CRITICAL: If customer mentions multiple things (e.g., "mini truck" then "Thar"), ALWAYS use the LATEST specific Mahindra model mentioned. If customer says "Thar" after mentioning "mini truck", extract "Thar" NOT "mini truck". Prioritize specific model names over general terms. 🚨 CRITICAL: XEV 9E is the correct Mahindra EV model (NOT XUV 9E). If customer says "XUV 9E", they likely mean "XEV 9E". Always extract as "XEV 9E" for the latest Mahindra EV model. The other EV model is "BE6E".
 - **Corrections**: If customer repeats/corrects info, use the LATEST version
 - **Priority**: When multiple car-related terms appear, prioritize the MOST SPECIFIC and LATEST Mahindra model name mentioned
 - **Confidence**: 
