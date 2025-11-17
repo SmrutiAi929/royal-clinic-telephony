@@ -298,6 +298,7 @@ class Session:
         self.timeout_task = None  # Background task for timeout handling
         self.reprompt_count = 0  # Track how many times we've re-prompted for current question
         self.last_question_text = None  # Track the last question asked to detect repeats
+        self.current_data_point = None  # Track which data point is being asked (name/car_model/email)
         
         print(log_msg("📞 New session created", ucid))
     
@@ -365,7 +366,8 @@ class Session:
                         self.timeout_task.cancel()
                         self.timeout_task = None
                     self.reprompt_count = 0  # Reset reprompt count when user responds
-                    print(log_msg(f"✅ User responded - timeout cancelled, reprompt count reset", self.ucid))
+                    self.current_data_point = None  # Reset data point tracking when user responds (they may have answered)
+                    print(log_msg(f"✅ User responded - timeout cancelled, reprompt count and data point reset", self.ucid))
                 self.transcript_buffer_user = ""
             else:
                 # User input without punctuation - still counts as response for timeout
@@ -417,6 +419,16 @@ class Session:
                             "correct", "right", "सही", "क्या यह सही"
                         ])
                         
+                        # Detect which data point is being asked (even if wording is different)
+                        detected_data_point = None
+                        sentence_lower = complete_sentence.lower()
+                        if any(phrase in sentence_lower for phrase in ["name", "नाम", "नाम बताएं", "नाम क्या"]):
+                            detected_data_point = "name"
+                        elif any(phrase in sentence_lower for phrase in ["car model", "model", "मॉडल", "गाड़ी", "कार"]):
+                            detected_data_point = "car_model"
+                        elif any(phrase in sentence_lower for phrase in ["email", "ईमेल", "email id", "email address"]):
+                            detected_data_point = "email"
+                        
                         # Don't set timeout if user just responded (within 1 second)
                         should_set_timeout = True
                         if self.user_message_end_time:
@@ -431,7 +443,14 @@ class Session:
                             should_set_timeout = False
                             print(log_msg(f"⏱️  Confirmation question detected - skipping timeout (user will respond naturally)", self.ucid))
                         
-                        # Check if this is the same question as before (repeated)
+                        # Check if this is asking for the same data point as before (even if wording is different)
+                        if detected_data_point and self.current_data_point == detected_data_point:
+                            # Same data point being asked again - don't set another timeout if already re-prompted
+                            if self.reprompt_count >= 1:
+                                should_set_timeout = False
+                                print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again after re-prompt - skipping timeout to prevent loop", self.ucid))
+                        
+                        # Check if this is the exact same question as before (repeated)
                         if self.last_question_text == complete_sentence:
                             # Same question repeated - don't set another timeout
                             should_set_timeout = False
@@ -440,16 +459,25 @@ class Session:
                         if should_set_timeout:
                             self.last_question_time = time.time()
                             self.last_question_text = complete_sentence
-                            self.reprompt_count = 0  # Reset reprompt count for new question
+                            # Update current data point if detected
+                            if detected_data_point:
+                                # If switching to a new data point, reset reprompt count
+                                if self.current_data_point != detected_data_point:
+                                    self.reprompt_count = 0
+                                    print(log_msg(f"⏱️  New data point detected: {detected_data_point} (was: {self.current_data_point}) - resetting reprompt count", self.ucid))
+                                self.current_data_point = detected_data_point
                             # Cancel any existing timeout task
                             if self.timeout_task:
                                 self.timeout_task.cancel()
                             # Schedule timeout check after 3 seconds (increased from 2s for natural flow)
                             self.timeout_task = asyncio.create_task(self._handle_response_timeout())
-                            print(log_msg(f"⏱️  Question detected - timeout check scheduled (3s prompt, 6s transfer)", self.ucid))
+                            print(log_msg(f"⏱️  Question detected - timeout check scheduled (3s prompt, 6s transfer) [Data point: {detected_data_point or 'unknown'}]", self.ucid))
                         else:
                             # Update question text even if timeout not set
                             self.last_question_text = complete_sentence
+                            # Update data point if detected
+                            if detected_data_point:
+                                self.current_data_point = detected_data_point
                     
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
