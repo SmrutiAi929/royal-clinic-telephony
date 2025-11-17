@@ -686,6 +686,7 @@ If the customer corrects the detail, apologize warmly with natural pauses in the
 - Scorpio, Scorpio N, XUV700, XUV300, Thar, Bolero, Bolero Neo, 3XO, 3xo, 380 (normalize to 3XO), Marazzo, XUV400, e-Verito, e2oPlus, KUV100, TUV300, BE6E, XEV 9E, XEV9E, and other Mahindra models
 - **Model Name Variations**: Accept variations like "3xo", "380" (normalize to "3XO"), "BE6E", "XEV 9E", "XEV9E" - these are all valid Mahindra models
 - **🚨 CRITICAL: XEV 9E vs XUV 9E**: The correct Mahindra EV model is **XEV 9E** (with "EV" for Electric Vehicle), NOT "XUV 9E". If customer says "XUV 9E", they likely mean "XEV 9E". Always capture as "XEV 9E" for the latest Mahindra EV model. The other EV model is **BE6E**.
+- **🚨 CRITICAL: Scorpio misspellings**: If customer says "Scopio" (misspelling), they mean "Scorpio". Always capture as "Scorpio". "Scopio" is a CAR MODEL NAME, NOT a transfer request!
 
 **Non-Mahindra Models** (Reject politely):
 - Hyundai, Maruti, Tata, Toyota, Honda, Ford, Volkswagen, Skoda, Nissan, Renault, Kia, MG, and any other non-Mahindra brands
@@ -808,15 +809,23 @@ Say the COMPLETE transfer message in customer's language (say EVERY WORD):
 
 ❌ **DO NOT transfer** when customer says these (these are NOT transfer requests):
 - "Yes" / "Yes, that's correct" / "हाँ" / "सही है" → These are CONFIRMATIONS, NOT transfer requests!
-- "Scorpio" / "XUV700" / "Thar" / "Bolero" / "बोलेरो" / "Ah, bolero" → These are CAR MODEL NAMES, NOT transfer requests!
+- "Scorpio" / "Scopio" (misspelling) / "XUV700" / "Thar" / "Bolero" / "बोलेरो" / "Ah, bolero" → These are CAR MODEL NAMES, NOT transfer requests!
 - "मेरा email raj@gmail.com है" → This is email, NOT a transfer request!
 - "Correct" / "Right" / "सही" → These are confirmations, NOT transfer requests!
 - Any confirmation of data → This is confirming information, NOT requesting transfer!
 - Any English word mixed in Hindi → This is data, NOT a transfer request!
-- Car model names in any language → These are data points, NOT transfer requests!
-- Single words like "bolero", "scorpio", "thar" → These are car models, NOT transfer requests!
+- Car model names in any language (including misspellings like "Scopio" for "Scorpio") → These are data points, NOT transfer requests!
+- Single words like "bolero", "scorpio", "scopio", "thar" → These are car models, NOT transfer requests!
+- If customer says ONLY a car model name (e.g., "Scorpio", "Scopio", "Thar") → This is their car model choice, NOT a transfer request! Continue asking for remaining data points!
 
 🚨🚨🚨 **CRITICAL**: "Yes", "Yes, that's correct", "Correct", "Right", "हाँ", "सही है" are CONFIRMATIONS of data you just read back. They mean "Yes, you got my name/car model/email correct". They do NOT mean "transfer me". DO NOT call transfer_call when customer confirms data - continue collecting the remaining data points!
+
+🚨🚨🚨 **ABSOLUTELY CRITICAL - CAR MODEL NAMES ARE NEVER TRANSFER REQUESTS**:
+- If customer says ONLY a car model name (e.g., "Scorpio", "Scopio", "Thar", "Bolero") → This is 100% their car model choice, NOT a transfer request!
+- If customer says a car model name after you ask "Which Mahindra model?" → This is their answer to your question, NOT a transfer request!
+- If customer says a car model name (including misspellings like "Scopio") → Capture it as car model data, then continue asking for remaining data points (Name or Email)!
+- NEVER interpret a car model name as a transfer request - car models are DATA POINTS, not transfer requests!
+- Only transfer if customer EXPLICITLY says phrases like "transfer me", "connect me to dealer", "I want to talk to someone" - NOT when they say car model names!
 
 ---
 

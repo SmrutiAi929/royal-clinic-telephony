@@ -569,6 +569,11 @@ class WebhookService {
       return "3XO";
     }
     
+    // Normalize Scorpio misspellings (Scopio -> Scorpio)
+    if (/^scopio$/i.test(normalized)) {
+      return "Scorpio";
+    }
+    
     // Normalize BE6E variations
     if (/^be6e$/i.test(normalized)) {
       return "BE6E";
