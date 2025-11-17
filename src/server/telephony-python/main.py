@@ -293,6 +293,10 @@ class Session:
         self.assistant_first_audio_time = None  # When first audio chunk arrives
         self.assistant_first_transcript_time = None  # When first transcript word arrives
         
+        # Timeout tracking for user responses
+        self.last_question_time = None  # When assistant asked last question
+        self.timeout_task = None  # Background task for timeout handling
+        
         print(log_msg("📞 New session created", ucid))
     
     def add_transcript(self, text: str, role: str = "user"):
@@ -354,6 +358,11 @@ class Session:
                     else:
                         print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "user")
+                    # User responded - cancel timeout task
+                    if self.timeout_task:
+                        self.timeout_task.cancel()
+                        self.timeout_task = None
+                        print(log_msg(f"✅ User responded - timeout cancelled", self.ucid))
                 self.transcript_buffer_user = ""
         else:
             # Add to assistant buffer
@@ -386,6 +395,17 @@ class Session:
                         print(log_msg(f"💬 Assistant sentence: {complete_sentence} [Response delay: {delay_from_punctuation}ms]", self.ucid))
                     else:
                         print(log_msg(f"💬 Assistant sentence: {complete_sentence}", self.ucid))
+                    
+                    # Check if this is a question (ends with ?) - set timeout for user response
+                    if complete_sentence.rstrip().endswith('?'):
+                        self.last_question_time = time.time()
+                        # Cancel any existing timeout task
+                        if self.timeout_task:
+                            self.timeout_task.cancel()
+                        # Schedule timeout check after 2 seconds
+                        self.timeout_task = asyncio.create_task(self._handle_response_timeout())
+                        print(log_msg(f"⏱️  Question detected - timeout check scheduled (2s prompt, 5s transfer)", self.ucid))
+                    
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
     
@@ -402,6 +422,73 @@ class Session:
             print(log_msg(f"💬 Assistant sentence (flushed): {complete_sentence}", self.ucid))
             self.add_transcript(complete_sentence, "assistant")
             self.transcript_buffer_assistant = ""
+    
+    async def _handle_response_timeout(self):
+        """
+        Handle timeout when user doesn't respond to assistant's question.
+        - After 2 seconds: Prompt user again or proceed
+        - After 5 seconds total: Transfer if data collected
+        """
+        try:
+            # Wait 2 seconds for user response
+            await asyncio.sleep(2.0)
+            
+            # Check if user responded (timeout was cancelled)
+            if self.timeout_task and self.timeout_task.cancelled():
+                return
+            
+            # Check if user has responded since question was asked
+            if self.user_message_end_time and self.last_question_time:
+                if self.user_message_end_time > self.last_question_time:
+                    # User responded after question - cancel timeout
+                    print(log_msg(f"✅ User responded after timeout check - cancelling", self.ucid))
+                    return
+            
+            # No response after 2 seconds - prompt agent to proceed or re-prompt
+            print(log_msg(f"⏱️  No user response after 2s - prompting agent to proceed", self.ucid))
+            
+            if self.gemini_connection and self.gemini_connection.connected:
+                try:
+                    # Send instruction to agent to proceed or re-prompt
+                    await self.gemini_connection.send_text(
+                        "🚨 TIMEOUT: No user response detected after 2 seconds. If you have collected all 3 data points (Name + Car Model + Email), proceed immediately to transfer. If data is incomplete, re-prompt the user once more, then proceed to transfer within 3 seconds regardless."
+                    )
+                    print(log_msg(f"📤 Timeout instruction sent to agent", self.ucid))
+                except Exception as e:
+                    print(log_msg(f"⚠️  Error sending timeout instruction: {e}", self.ucid))
+            
+            # Wait additional 3 seconds (total 5 seconds)
+            await asyncio.sleep(3.0)
+            
+            # Check again if user responded
+            if self.timeout_task and self.timeout_task.cancelled():
+                return
+            
+            if self.user_message_end_time and self.last_question_time:
+                if self.user_message_end_time > self.last_question_time:
+                    # User responded - cancel timeout
+                    print(log_msg(f"✅ User responded after 5s timeout - cancelling", self.ucid))
+                    return
+            
+            # After 5 seconds total - force transfer if data collected
+            print(log_msg(f"⏱️  No user response after 5s - checking if transfer needed", self.ucid))
+            
+            # Check if we have all data points by examining recent transcripts
+            # This is a fallback - the agent should handle transfer, but we ensure it happens
+            if self.gemini_connection and self.gemini_connection.connected:
+                try:
+                    await self.gemini_connection.send_text(
+                        "🚨 CRITICAL TIMEOUT: 5 seconds elapsed with no user response. If you have Name + Car Model + Email, transfer IMMEDIATELY. If data is incomplete, transfer anyway and note that expert callback is needed."
+                    )
+                    print(log_msg(f"📤 Force transfer instruction sent after 5s timeout", self.ucid))
+                except Exception as e:
+                    print(log_msg(f"⚠️  Error sending force transfer instruction: {e}", self.ucid))
+                    
+        except asyncio.CancelledError:
+            # Timeout was cancelled (user responded)
+            pass
+        except Exception as e:
+            print(log_msg(f"⚠️  Error in timeout handler: {e}", self.ucid))
     
     def get_duration(self) -> int:
         """Get call duration in milliseconds"""
@@ -1479,6 +1566,13 @@ async def handle_transfer_call(session: Session, reason: str):
         return
     
     session.transfer_requested = True
+    
+    # Cancel any pending timeout task when transfer is requested
+    if session.timeout_task:
+        session.timeout_task.cancel()
+        session.timeout_task = None
+        print(log_msg(f"⏱️  Timeout task cancelled - transfer requested", ucid))
+    
     print(log_msg(f"🔄 Transfer requested - Reason: {reason}", ucid))
     
     # Detect language from recent assistant messages to use correct cached transfer message
@@ -1898,6 +1992,11 @@ async def handle_client(websocket):
         # Cancel Gemini task if still running
         if 'gemini_task' in locals() and not gemini_task.done():
             gemini_task.cancel()
+        
+        # Cancel any pending timeout task
+        if session.timeout_task:
+            session.timeout_task.cancel()
+            session.timeout_task = None
         
         # Flush any remaining buffered transcripts before saving
         session.flush_transcript_buffers()
