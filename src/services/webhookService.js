@@ -24,6 +24,9 @@ class WebhookService {
    * Updated to match https://testing.myspotlight.co/api/voicebot-lead-save spec
    */
   transformToSingleInterfaceFormat(callId, resultData, transcriptData) {
+    // 🚨 CRITICAL: Ensure callId consistency - use callId from transcriptData (from Waybeo start event)
+    const waybeoCallId = transcriptData?.call_id || transcriptData?.ucid || callId;
+    
     const startTime = transcriptData?.call_start_time ? 
       this.formatTimestamp(transcriptData.call_start_time) :
       this.formatTimestamp(new Date());
@@ -53,7 +56,7 @@ class WebhookService {
 
     return {
       customer_name: customerName,  // Always "LakmeSalon" for v4.4.2-hybrid-live
-      call_ref_id: callId,
+      call_ref_id: waybeoCallId,  // Use consistent callId from Waybeo start event
       call_vendor: "Waybeo",
       recording_url: "", // No recording available currently
       start_time: startTime,
@@ -551,6 +554,42 @@ class WebhookService {
   }
 
   /**
+   * Normalize car model names to standard format
+   * Fixes issues like "380" -> "3XO", "3xo" -> "3XO", etc.
+   */
+  normalizeCarModel(modelName) {
+    if (!modelName || typeof modelName !== 'string') {
+      return modelName;
+    }
+    
+    const normalized = modelName.trim();
+    
+    // Normalize 3XO variations
+    if (/^380$/i.test(normalized) || /^3xo$/i.test(normalized)) {
+      return "3XO";
+    }
+    
+    // Normalize BE6E variations
+    if (/^be6e$/i.test(normalized)) {
+      return "BE6E";
+    }
+    
+    // Normalize XEV 9E variations
+    if (/^xev\s*9e$/i.test(normalized) || /^xev9e$/i.test(normalized)) {
+      return "XEV 9E";
+    }
+    
+    // Handle "mini truck" or "minitruck" - these are not Mahindra models, but capture as-is
+    // The agent should have redirected, but if captured, normalize to "Mini Truck"
+    if (/^mini\s*truck$/i.test(normalized) || /^minitruck$/i.test(normalized)) {
+      return "Mini Truck";
+    }
+    
+    // Return original if no normalization needed
+    return normalized;
+  }
+
+  /**
    * Transform response data into Single Interface format
    */
   transformResponseData(resultData, transcriptData) {
@@ -569,24 +608,34 @@ class WebhookService {
       });
     }
 
-    // Car model field  
+    // Car model field - normalize model name
     if (dataPoints.car_model || this.wasAttempted('car_model', resultData)) {
+      const rawModel = dataPoints.car_model?.value || "";
+      const normalizedModel = this.normalizeCarModel(rawModel);
+      
       responseData.push({
         key_label: "Which model you are looking for",
         key_value: "model", 
-        key_response: dataPoints.car_model?.value || "",
+        key_response: normalizedModel,
         attempts: dataPoints.car_model?.attempts || 0,
         attempts_details: this.extractAttemptDetails('car_model', transcriptData),
         remarks: dataPoints.car_model?.status || "not_attempted"
       });
     }
 
-    // Email field
+    // Email field - ensure email is properly extracted
     if (dataPoints.email_id || this.wasAttempted('email_id', resultData)) {
+      let emailValue = dataPoints.email_id?.value || "";
+      
+      // If email is empty but was attempted, try to extract from conversation
+      if (!emailValue && transcriptData?.conversation) {
+        emailValue = this.extractEmailFromConversation(transcriptData.conversation);
+      }
+      
       responseData.push({
         key_label: "What is your email id",
         key_value: "email",
-        key_response: dataPoints.email_id?.value || "",
+        key_response: emailValue,
         attempts: dataPoints.email_id?.attempts || 0,
         attempts_details: this.extractAttemptDetails('email_id', transcriptData),
         remarks: dataPoints.email_id?.status || "not_attempted"
@@ -594,6 +643,29 @@ class WebhookService {
     }
 
     return responseData;
+  }
+
+  /**
+   * Extract email from conversation if not captured in data points
+   */
+  extractEmailFromConversation(conversation) {
+    if (!conversation || !Array.isArray(conversation)) {
+      return "";
+    }
+    
+    // Look for email patterns in user messages
+    const emailPattern = /([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i;
+    
+    for (const entry of conversation) {
+      if (entry.speaker === 'user' && entry.text) {
+        const match = entry.text.match(emailPattern);
+        if (match) {
+          return match[1];
+        }
+      }
+    }
+    
+    return "";
   }
 
   /**
@@ -651,6 +723,10 @@ class WebhookService {
    * Only sends: bot_reference_id, call_id, and data_capture_status
    */
   transformToWaybeoFormat(callId, resultData, transcriptData) {
+    // 🚨 CRITICAL: Ensure callId consistency
+    // Use callId from transcriptData if available (from Waybeo start event), otherwise use provided callId
+    const waybeoCallId = transcriptData?.call_id || transcriptData?.ucid || callId;
+    
     // Map internal status to telephony vendor status
     const overallStatus = resultData.extracted_data?.overall_status || 'incomplete';
     let dataCaptureStatus = 'none';
@@ -662,12 +738,12 @@ class WebhookService {
     }
     
     return {
-      callId: callId,  // Changed from call_id to callId (camelCase) per Waybeo API
+      callId: waybeoCallId,  // Use consistent callId from Waybeo start event
       command: "data_record",
       parameters: [
         {
           key: "bot_reference_id",
-          value: `bot_${callId}`
+          value: `bot_${waybeoCallId}`
         },
         {
           key: "data_capture_status",
