@@ -16,6 +16,7 @@ import time
 import uuid
 import os
 import warnings
+from typing import Optional
 from datetime import datetime
 from typing import Dict, Optional, List
 import requests
@@ -299,6 +300,7 @@ class Session:
         self.reprompt_count = 0  # Track how many times we've re-prompted for current question
         self.last_question_text = None  # Track the last question asked to detect repeats
         self.current_data_point = None  # Track which data point is being asked (name/car_model/email)
+        self.current_language = "english"  # Track current conversation language (default: english)
         
         print(log_msg("📞 New session created", ucid))
     
@@ -360,6 +362,13 @@ class Session:
                         print(log_msg(f"💬 User sentence: {complete_sentence} [VAD→Punctuation: {vad_delay_ms}ms]", self.ucid))
                     else:
                         print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
+                    
+                    # Detect language from conversational words (not proper nouns)
+                    detected_lang = self._detect_language_from_text(complete_sentence)
+                    if detected_lang and detected_lang != self.current_language:
+                        print(log_msg(f"🌐 Language detected from user input: {detected_lang} (was: {self.current_language})", self.ucid))
+                        self.current_language = detected_lang
+                    
                     self.add_transcript(complete_sentence, "user")
                     # User responded - cancel timeout task and reset reprompt count
                     if self.timeout_task:
@@ -536,10 +545,12 @@ class Session:
                 if self.gemini_connection and self.gemini_connection.connected:
                     try:
                         # Send instruction to agent to re-prompt (but only transfer if all 3 data points collected)
+                        # CRITICAL: Stay in the same language - do NOT switch languages during timeout re-prompts
+                        language_instruction = f"🚨 CRITICAL: Stay in {self.current_language.upper()} language - DO NOT switch languages. Ask the question in {self.current_language.upper()} only."
                         await self.gemini_connection.send_text(
-                            "🚨 TIMEOUT: No user response detected after 3 seconds. Ask the question ONE MORE TIME in a slightly different way, then wait for response. 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
+                            f"🚨 TIMEOUT: No user response detected after 3 seconds. Ask the question ONE MORE TIME in a slightly different way, then wait for response. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
                         )
-                        print(log_msg(f"📤 Timeout instruction sent to agent", self.ucid))
+                        print(log_msg(f"📤 Timeout instruction sent to agent (language: {self.current_language})", self.ucid))
                     except Exception as e:
                         print(log_msg(f"⚠️  Error sending timeout instruction: {e}", self.ucid))
             
@@ -570,10 +581,12 @@ class Session:
             # This is a fallback - the agent should handle transfer, but we ensure it happens
             if self.gemini_connection and self.gemini_connection.connected:
                 try:
+                    # CRITICAL: Stay in the same language - do NOT switch languages during timeout re-prompts
+                    language_instruction = f"🚨 CRITICAL: Stay in {self.current_language.upper()} language - DO NOT switch languages. Ask the question in {self.current_language.upper()} only."
                     await self.gemini_connection.send_text(
-                        "🚨 CRITICAL TIMEOUT: 6 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
+                        f"🚨 CRITICAL TIMEOUT: 6 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
                     )
-                    print(log_msg(f"📤 Re-prompt instruction sent after 6s timeout", self.ucid))
+                    print(log_msg(f"📤 Re-prompt instruction sent after 6s timeout (language: {self.current_language})", self.ucid))
                 except Exception as e:
                     print(log_msg(f"⚠️  Error sending force transfer instruction: {e}", self.ucid))
                     
