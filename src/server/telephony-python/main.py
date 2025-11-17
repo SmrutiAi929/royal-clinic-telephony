@@ -16,7 +16,6 @@ import time
 import uuid
 import os
 import warnings
-from typing import Optional
 from datetime import datetime
 from typing import Dict, Optional, List
 import requests
@@ -490,6 +489,85 @@ class Session:
                     
                     self.add_transcript(complete_sentence, "assistant")
                 self.transcript_buffer_assistant = ""
+    
+    def _detect_language_from_text(self, text: str) -> Optional[str]:
+        """
+        Detect language from conversational words in user text.
+        Only detects from actual conversational words, NOT from proper nouns (names, car models, emails).
+        
+        Returns: "hindi", "english", "telugu", "tamil", "marathi", "malayalam", or None
+        """
+        if not text:
+            return None
+        
+        # Common Hindi conversational words (not proper nouns)
+        hindi_words = [
+            "मैं", "मुझे", "कृपया", "क्या", "है", "हैं", "हूं", "चाहता", "चाहती", 
+            "बताएं", "बताओ", "नाम", "जी", "धन्यवाद", "शुक्रिया", "हां", "नहीं",
+            "मेरा", "मेरी", "आपका", "आपकी", "कौन", "सा", "में", "को", "से", "का", "की"
+        ]
+        
+        # Common Telugu conversational words
+        telugu_words = [
+            "నేను", "నాకు", "దయచేసి", "ఏమి", "ఉంది", "కావాలి", "చెప్పండి", 
+            "పేరు", "ధన్యవాదాలు", "అవును", "కాదు", "నా", "మీ", "ఎవరు", "ఏది"
+        ]
+        
+        # Common Tamil conversational words
+        tamil_words = [
+            "நான்", "எனக்கு", "தயவுசெய்து", "என்ன", "உள்ளது", "வேண்டும்", "சொல்லுங்கள்",
+            "பெயர்", "நன்றி", "ஆம்", "இல்லை", "என்", "உங்கள்", "யார்", "எது"
+        ]
+        
+        # Common Marathi conversational words
+        marathi_words = [
+            "मी", "मला", "कृपया", "काय", "आहे", "हवे", "सांगा", "नाव", "धन्यवाद",
+            "होय", "नाही", "माझे", "तुमचे", "कोण", "कोणते"
+        ]
+        
+        # Common Malayalam conversational words
+        malayalam_words = [
+            "ഞാൻ", "എനിക്ക്", "ദയവായി", "എന്ത്", "ഉണ്ട്", "വേണം", "പറയൂ",
+            "പേര്", "നന്ദി", "അതെ", "അല്ല", "എന്റെ", "നിങ്ങളുടെ", "ആര്", "ഏത്"
+        ]
+        
+        text_lower = text.lower()
+        
+        # Check for Hindi Devanagari script characters
+        if any('\u0900' <= char <= '\u097F' for char in text):
+            # Check if it contains conversational words (not just names/car models)
+            if any(word in text for word in hindi_words):
+                return "hindi"
+        
+        # Check for Telugu script
+        if any('\u0C00' <= char <= '\u0C7F' for char in text):
+            if any(word in text for word in telugu_words):
+                return "telugu"
+        
+        # Check for Tamil script
+        if any('\u0B80' <= char <= '\u0BFF' for char in text):
+            if any(word in text for word in tamil_words):
+                return "tamil"
+        
+        # Check for Marathi (also Devanagari, but check for Marathi-specific words)
+        if any('\u0900' <= char <= '\u097F' for char in text):
+            if any(word in text for word in marathi_words):
+                return "marathi"
+        
+        # Check for Malayalam script
+        if any('\u0D00' <= char <= '\u0D7F' for char in text):
+            if any(word in text for word in malayalam_words):
+                return "malayalam"
+        
+        # If text contains English conversational words and no other script, it's English
+        english_conversational = ["i", "i'm", "i am", "want", "need", "please", "thank", "yes", "no", "hello", "hi", "looking", "for"]
+        if any(word in text_lower for word in english_conversational):
+            # Only return English if no other script is present
+            if not any('\u0900' <= char <= '\u097F' or '\u0C00' <= char <= '\u0C7F' or 
+                      '\u0B80' <= char <= '\u0BFF' or '\u0D00' <= char <= '\u0D7F' for char in text):
+                return "english"
+        
+        return None
     
     def flush_transcript_buffers(self):
         """Flush any remaining buffered transcripts (e.g., at call end)"""
