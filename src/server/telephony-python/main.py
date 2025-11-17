@@ -471,14 +471,14 @@ class Session:
                 print(log_msg(f"✅ User responded after timeout check - cancelling", self.ucid))
                 return
             
-            # No response after 3 seconds - prompt agent to proceed or re-prompt
-            print(log_msg(f"⏱️  No user response after 3s - prompting agent to proceed", self.ucid))
+            # No response after 3 seconds - prompt agent to re-prompt (but don't transfer unless all data collected)
+            print(log_msg(f"⏱️  No user response after 3s - prompting agent to re-prompt", self.ucid))
             
             if self.gemini_connection and self.gemini_connection.connected:
                 try:
-                    # Send instruction to agent to proceed or re-prompt
+                    # Send instruction to agent to re-prompt (but only transfer if all 3 data points collected)
                     await self.gemini_connection.send_text(
-                        "🚨 TIMEOUT: No user response detected after 3 seconds. If you have collected all 3 data points (Name + Car Model + Email), proceed immediately to transfer. If data is incomplete, re-prompt the user once more, then proceed to transfer within 3 seconds regardless."
+                        "🚨 TIMEOUT: No user response detected after 3 seconds. Re-prompt the user for the current data point you're asking for. 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
                     )
                     print(log_msg(f"📤 Timeout instruction sent to agent", self.ucid))
                 except Exception as e:
@@ -504,17 +504,17 @@ class Session:
                 print(log_msg(f"✅ User responded after 6s timeout - cancelling", self.ucid))
                 return
             
-            # After 6 seconds total - force transfer if data collected
-            print(log_msg(f"⏱️  No user response after 6s - checking if transfer needed", self.ucid))
+            # After 6 seconds total - re-prompt again, but only transfer if all data collected
+            print(log_msg(f"⏱️  No user response after 6s - re-prompting again", self.ucid))
             
             # Check if we have all data points by examining recent transcripts
             # This is a fallback - the agent should handle transfer, but we ensure it happens
             if self.gemini_connection and self.gemini_connection.connected:
                 try:
                     await self.gemini_connection.send_text(
-                        "🚨 CRITICAL TIMEOUT: 6 seconds elapsed with no user response. If you have Name + Car Model + Email, transfer IMMEDIATELY. If data is incomplete, transfer anyway and note that expert callback is needed."
+                        "🚨 CRITICAL TIMEOUT: 6 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
                     )
-                    print(log_msg(f"📤 Force transfer instruction sent after 6s timeout", self.ucid))
+                    print(log_msg(f"📤 Re-prompt instruction sent after 6s timeout", self.ucid))
                 except Exception as e:
                     print(log_msg(f"⚠️  Error sending force transfer instruction: {e}", self.ucid))
                     
