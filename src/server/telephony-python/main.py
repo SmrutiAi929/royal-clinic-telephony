@@ -451,24 +451,39 @@ class Session:
                             should_set_timeout = False
                             print(log_msg(f"⏱️  Confirmation question detected - skipping timeout (user will respond naturally)", self.ucid))
                         
-                        # Check if this is asking for the same data point as before (even if wording is different)
-                        if detected_data_point and self.current_data_point == detected_data_point:
-                            # Same data point being asked again - don't set another timeout if already re-prompted
-                            if self.reprompt_count >= 1:
-                                should_set_timeout = False
-                                # Cancel existing timeout task to prevent 6-second re-prompt
-                                if self.timeout_task:
-                                    self.timeout_task.cancel()
-                                    self.timeout_task = None
-                                    print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again after re-prompt - cancelling timeout to prevent loop", self.ucid))
-                                else:
-                                    print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again after re-prompt - skipping timeout to prevent loop", self.ucid))
-                        
-                        # Check if this is the exact same question as before (repeated)
+                        # Check if this is the exact same question as before (repeated immediately)
                         if self.last_question_text == complete_sentence:
                             # Same question repeated - don't set another timeout
                             should_set_timeout = False
-                            print(log_msg(f"⏱️  Same question repeated - skipping timeout to prevent loop", self.ucid))
+                            # Cancel existing timeout task if any
+                            if self.timeout_task:
+                                self.timeout_task.cancel()
+                                self.timeout_task = None
+                            print(log_msg(f"⏱️  Same question repeated immediately - skipping timeout to prevent loop", self.ucid))
+                        
+                        # Check if this is asking for the same data point as before (even if wording is different)
+                        elif detected_data_point and self.current_data_point == detected_data_point:
+                            # Same data point being asked again - check if it's too soon after last question
+                            if self.last_question_time:
+                                time_since_last_question = time.time() - self.last_question_time
+                                # If same data point asked within 5 seconds, skip timeout (likely interruption/repeat)
+                                if time_since_last_question < 5.0:
+                                    should_set_timeout = False
+                                    # Cancel existing timeout task to prevent 6-second re-prompt
+                                    if self.timeout_task:
+                                        self.timeout_task.cancel()
+                                        self.timeout_task = None
+                                    print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again within {int(time_since_last_question*1000)}ms - skipping timeout to prevent loop", self.ucid))
+                                # If already re-prompted once, don't set another timeout
+                                elif self.reprompt_count >= 1:
+                                    should_set_timeout = False
+                                    # Cancel existing timeout task to prevent 6-second re-prompt
+                                    if self.timeout_task:
+                                        self.timeout_task.cancel()
+                                        self.timeout_task = None
+                                        print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again after re-prompt - cancelling timeout to prevent loop", self.ucid))
+                                    else:
+                                        print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again after re-prompt - skipping timeout to prevent loop", self.ucid))
                         
                         if should_set_timeout:
                             self.last_question_time = time.time()
