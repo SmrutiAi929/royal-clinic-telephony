@@ -364,6 +364,14 @@ class Session:
                         self.timeout_task = None
                         print(log_msg(f"✅ User responded - timeout cancelled", self.ucid))
                 self.transcript_buffer_user = ""
+            else:
+                # User input without punctuation - still counts as response for timeout
+                # Cancel timeout if user has spoken after question was asked
+                if self.timeout_task and self.last_question_time:
+                    if self.user_last_word_time and self.user_last_word_time > self.last_question_time:
+                        self.timeout_task.cancel()
+                        self.timeout_task = None
+                        print(log_msg(f"✅ User input detected (no punctuation) - timeout cancelled", self.ucid))
         else:
             # Add to assistant buffer
             if self.transcript_buffer_assistant:
@@ -438,11 +446,19 @@ class Session:
                 return
             
             # Check if user has responded since question was asked
+            # Check both complete sentences (with punctuation) and any user input (words)
+            user_responded = False
             if self.user_message_end_time and self.last_question_time:
                 if self.user_message_end_time > self.last_question_time:
-                    # User responded after question - cancel timeout
-                    print(log_msg(f"✅ User responded after timeout check - cancelling", self.ucid))
-                    return
+                    user_responded = True
+            elif self.user_last_word_time and self.last_question_time:
+                # Check if ANY user word arrived after question (even without punctuation)
+                if self.user_last_word_time > self.last_question_time:
+                    user_responded = True
+            
+            if user_responded:
+                print(log_msg(f"✅ User responded after timeout check - cancelling", self.ucid))
+                return
             
             # No response after 2 seconds - prompt agent to proceed or re-prompt
             print(log_msg(f"⏱️  No user response after 2s - prompting agent to proceed", self.ucid))
@@ -464,11 +480,18 @@ class Session:
             if self.timeout_task and self.timeout_task.cancelled():
                 return
             
+            # Check if user responded (complete sentence or any input)
+            user_responded = False
             if self.user_message_end_time and self.last_question_time:
                 if self.user_message_end_time > self.last_question_time:
-                    # User responded - cancel timeout
-                    print(log_msg(f"✅ User responded after 5s timeout - cancelling", self.ucid))
-                    return
+                    user_responded = True
+            elif self.user_last_word_time and self.last_question_time:
+                if self.user_last_word_time > self.last_question_time:
+                    user_responded = True
+            
+            if user_responded:
+                print(log_msg(f"✅ User responded after 5s timeout - cancelling", self.ucid))
+                return
             
             # After 5 seconds total - force transfer if data collected
             print(log_msg(f"⏱️  No user response after 5s - checking if transfer needed", self.ucid))
@@ -1711,6 +1734,16 @@ async def handle_gemini_connection(session: Session):
                         text = event.get("text", "")
                         
                         if text:
+                            # CRITICAL: If user input arrives while assistant is speaking, clear assistant buffer immediately
+                            if role == "user" and session.assistant_response_start_time is not None:
+                                # User interrupted assistant - clear buffer NOW before processing user word
+                                if session.transcript_buffer_assistant:
+                                    print(log_msg(f"⚠️  User interrupted - clearing assistant buffer: '{session.transcript_buffer_assistant}'", ucid))
+                                    session.transcript_buffer_assistant = ""
+                                    # Reset assistant response timing since user interrupted
+                                    session.assistant_response_start_time = None
+                                    session.assistant_first_audio_time = None
+                                    session.assistant_first_transcript_time = None
                             # AUTO-CAPTURE: Track greeting transcript during bootstrap
                             if session.capturing_greeting and role == "assistant":
                                 session.greeting_transcript += " " + text
