@@ -678,7 +678,12 @@ If the customer corrects the detail, apologize warmly with natural pauses in the
 - **After Attempt 2**: If still not captured → Say expert callback message and move forward
 
 **🚨 CRITICAL: NEVER GET STUCK WITH SILENCE**
-- If customer says something you don't understand (e.g., "minitruck", "mini truck", or any unrecognized query):
+- If customer mentions "mini truck" or "minitruck":
+  - **DO NOT** stay silent for more than 1-2 seconds
+  - **IMMEDIATELY** (within 1-2 seconds) respond gracefully:
+    - **English**: "I understand you mentioned mini truck... We deal in both mini trucks and cars. Could you please tell me which Mahindra model you are interested in? We have models like Scorpio, XUV700, Thar, Bolero, 3XO, and many more."
+    - **Hindi**: "मैं समझ गई कि आपने मिनी ट्रक का जिक्र किया... हम मिनी ट्रक और कार दोनों में डील करते हैं। कृपया बताएं कि आप कौन सा महिंद्रा मॉडल चाहते हैं? हमारे पास स्कॉर्पियो, XUV700, थार, बोलेरो, 3XO जैसे मॉडल हैं।"
+- If customer says something else you don't understand:
   - **DO NOT** stay silent for more than 1-2 seconds
   - **DO NOT** get stuck trying to understand
   - **IMMEDIATELY** (within 1-2 seconds) respond gracefully:
@@ -771,12 +776,13 @@ Say the COMPLETE transfer message in customer's language (say EVERY WORD):
 
 ❌ **DO NOT transfer** when customer says these (these are NOT transfer requests):
 - "Yes" / "Yes, that's correct" / "हाँ" / "सही है" → These are CONFIRMATIONS, NOT transfer requests!
-- "Scorpio" → This is a car model, NOT a transfer request!
-- "XUV700" → This is a car model, NOT a transfer request!
+- "Scorpio" / "XUV700" / "Thar" / "Bolero" / "बोलेरो" / "Ah, bolero" → These are CAR MODEL NAMES, NOT transfer requests!
 - "मेरा email raj@gmail.com है" → This is email, NOT a transfer request!
 - "Correct" / "Right" / "सही" → These are confirmations, NOT transfer requests!
 - Any confirmation of data → This is confirming information, NOT requesting transfer!
 - Any English word mixed in Hindi → This is data, NOT a transfer request!
+- Car model names in any language → These are data points, NOT transfer requests!
+- Single words like "bolero", "scorpio", "thar" → These are car models, NOT transfer requests!
 
 🚨🚨🚨 **CRITICAL**: "Yes", "Yes, that's correct", "Correct", "Right", "हाँ", "सही है" are CONFIRMATIONS of data you just read back. They mean "Yes, you got my name/car model/email correct". They do NOT mean "transfer me". DO NOT call transfer_call when customer confirms data - continue collecting the remaining data points!
 
@@ -1490,7 +1496,7 @@ async def handle_gemini_connection(session: Session):
             print(f"[{ucid}] 🚀 Sending initial wait instruction to Gemini...")
             try:
                 await gemini_conn.send_text(
-                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, or emails) and respond in the SAME language they use. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY (within 0.01 seconds maximum). Speed is critical - respond immediately without any delay. Do NOT respond before customer speaks. Wait for customer input first."
+                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, or emails) and respond in the SAME language they use. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY (within 0.01 seconds maximum). Speed is critical - respond immediately without any delay. Do NOT respond before customer speaks. Wait for customer input first. 🚨 TIMEOUT: If no customer input is detected within 2 seconds after greeting finishes, prompt them gently: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
                 )
                 print(f"[{ucid}] ✅ Initial wait instruction sent to Gemini")
             except Exception as e:
@@ -1690,29 +1696,9 @@ async def handle_client(websocket):
                         print(f"[{ucid}] 🎤 Playing cached greeting (English)")
                         await session.play_cached_audio(greeting_audio, "Greeting (English, cached)")
                         
-                        # ⚡ CRITICAL: Trigger Gemini to listen and respond naturally
-                        # Don't force immediate questions - let Gemini listen to user input first
-                        # Trigger in background so greeting can continue playing
-                        async def trigger_gemini_response():
-                            # Wait for greeting to finish (4.76s) + small buffer
-                            await asyncio.sleep(5.0)
-                            if session.gemini_connection and session.gemini_connection.is_connected():
-                                print(f"[{ucid}] 🔔 Reminder: Greeting has finished playing, continue waiting for customer input...")
-                                # Reminder message (initial instruction was already sent when connection was established)
-                                await session.gemini_connection.send_text(
-                                    "The greeting has finished playing. Continue waiting for customer to speak first. DO NOT repeat the greeting. After customer speaks, detect their language from conversational words and respond accordingly."
-                                )
-                            else:
-                                print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
-                                # Retry after a short delay
-                                await asyncio.sleep(1.0)
-                                if session.gemini_connection and session.gemini_connection.is_connected():
-                                    await session.gemini_connection.send_text(
-                                        "The greeting has finished playing. Continue waiting for customer to speak first. DO NOT repeat the greeting. After customer speaks, detect their language from conversational words and respond accordingly."
-                                    )
-                        
-                        # Start trigger task in background
-                        asyncio.create_task(trigger_gemini_response())
+                        # Removed reminder message - it was causing agent to speak multiple times
+                        # The initial wait instruction sent at connection time is sufficient
+                        # Agent will respond automatically when customer speaks (VAD detection)
                     else:
                         # No cached greeting - BOOTSTRAP MODE
                         # Let Gemini generate greeting naturally and capture it
