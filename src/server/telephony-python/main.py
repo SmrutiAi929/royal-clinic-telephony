@@ -405,9 +405,9 @@ class Session:
                 if chunk_num == 1 or chunk_num == total_chunks:
                     print(f"[{self.ucid}] 📤 Chunk {chunk_num}/{total_chunks} sent")
                 
-                # Small delay for smooth streaming
+                # Small delay for smooth streaming (reduced for faster response)
                 if i + chunk_size < len(samples_8k):
-                    await asyncio.sleep(0.05)  # 50ms between chunks
+                    await asyncio.sleep(0.02)  # 20ms between chunks (reduced from 50ms for faster response)
             
             print(f"[{self.ucid}] ✅ {description} playback complete")
             
@@ -549,8 +549,8 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
      - Wait for Gemini VAD to detect when customer finishes speaking - respond IMMEDIATELY when VAD indicates end of speech
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.02-0.05 seconds maximum) - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously.
-   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY (within 0.02-0.05 seconds) as soon as VAD detects they've finished
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.01 seconds maximum) - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously. Every millisecond counts - respond as fast as humanly possible.
+   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY (within 0.01 seconds) as soon as VAD detects they've finished. Speed is critical - respond immediately without any delay.
    
 3. **Emotional Inflection**: 
    - Sound genuinely pleasant and warm for greetings
@@ -998,7 +998,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
   - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.02-0.05 seconds maximum) - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously.
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.01 seconds maximum) - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously. Speed is critical - respond immediately without any delay.
 
 💡 **WAIT → LISTEN → DETECT LANGUAGE → RESPOND**: After the cached greeting plays, WAIT 1-2 seconds, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT speak before customer speaks. DO NOT interrupt mid-sentence.**
 
@@ -1490,7 +1490,7 @@ async def handle_gemini_connection(session: Session):
             print(f"[{ucid}] 🚀 Sending initial wait instruction to Gemini...")
             try:
                 await gemini_conn.send_text(
-                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, or emails) and respond in the SAME language they use. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond IMMEDIATELY (within 0.02-0.05 seconds). Do NOT respond before customer speaks. Wait for customer input first."
+                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, or emails) and respond in the SAME language they use. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY (within 0.01 seconds maximum). Speed is critical - respond immediately without any delay. Do NOT respond before customer speaks. Wait for customer input first."
                 )
                 print(f"[{ucid}] ✅ Initial wait instruction sent to Gemini")
             except Exception as e:

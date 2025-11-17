@@ -504,7 +504,7 @@ async function createOpenAIConnection(ucid: string): Promise<WebSocket> {
             type: 'server_vad',
             threshold: 0.5,
             prefix_padding_ms: 300,
-            silence_duration_ms: 300
+            silence_duration_ms: 200  // Reduced from 300ms to 200ms for faster response (still prevents interruption)
           },
           tools: telephonySDKTools,
           tool_choice: "auto",
