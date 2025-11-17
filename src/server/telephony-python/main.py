@@ -461,6 +461,20 @@ class Session:
                                 self.timeout_task = None
                             print(log_msg(f"⏱️  Same question repeated immediately - skipping timeout to prevent loop", self.ucid))
                         
+                        # CRITICAL: Check if question is asked too soon after last question (even if different wording)
+                        # This prevents agent from immediately repeating questions before user has a chance to respond
+                        elif self.last_question_time:
+                            time_since_last_question = time.time() - self.last_question_time
+                            # If a question is asked within 2 seconds of the previous question, skip timeout
+                            # This prevents immediate repetition even if wording is slightly different
+                            if time_since_last_question < 2.0:
+                                should_set_timeout = False
+                                # Cancel existing timeout task if any
+                                if self.timeout_task:
+                                    self.timeout_task.cancel()
+                                    self.timeout_task = None
+                                print(log_msg(f"⏱️  Question asked too soon ({int(time_since_last_question*1000)}ms) after last question - skipping timeout to prevent immediate repetition", self.ucid))
+                        
                         # Check if this is asking for the same data point as before (even if wording is different)
                         elif detected_data_point and self.current_data_point == detected_data_point:
                             # Same data point being asked again - check if it's too soon after last question
