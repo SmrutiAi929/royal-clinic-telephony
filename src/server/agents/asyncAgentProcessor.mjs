@@ -52,8 +52,9 @@ ANALYSIS APPROACH:
 EXTRACTION RULES:
 - **Name**: Look for "My name is...", "I am...", "This is...", "It is..." patterns
 - **Email**: Handle both "user@domain.com" and "user at domain dot com" formats
-- **Car Model**: Extract specific models like "Toyota Camry" or general interest like "Toyota"
+- **Car Model**: Extract specific models like "Thar", "Scorpio", "XUV700", "Bolero", "3XO" - CRITICAL: If customer mentions multiple things (e.g., "mini truck" then "Thar"), ALWAYS use the LATEST specific Mahindra model mentioned. If customer says "Thar" after mentioning "mini truck", extract "Thar" NOT "mini truck". Prioritize specific model names over general terms.
 - **Corrections**: If customer repeats/corrects info, use the LATEST version
+- **Priority**: When multiple car-related terms appear, prioritize the MOST SPECIFIC and LATEST Mahindra model name mentioned
 - **Confidence**: 
   - 0.9-1.0: Clear, repeated, or confirmed information
   - 0.7-0.9: Clear but mentioned only once

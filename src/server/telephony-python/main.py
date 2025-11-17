@@ -549,8 +549,8 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
      - Wait for Gemini VAD to detect when customer finishes speaking - respond IMMEDIATELY when VAD indicates end of speech
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.01 seconds maximum) - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously. Every millisecond counts - respond as fast as humanly possible.
-   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY (within 0.01 seconds) as soon as VAD detects they've finished. Speed is critical - respond immediately without any delay.
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.005 seconds maximum) - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously. Every millisecond counts - respond as fast as humanly possible. Zero delay is the goal.
+   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY (within 0.005 seconds) as soon as VAD detects they've finished. Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish.
    
 3. **Emotional Inflection**: 
    - Sound genuinely pleasant and warm for greetings
@@ -963,7 +963,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
    - **🚨 CRITICAL: DO NOT RESPOND BEFORE CUSTOMER SPEAKS** - After greeting, wait for customer to speak first
    - **After customer speaks**: Respond INSTANTLY - Minimize ALL delay, be EXTREMELY fast
    - Wait for the customer to COMPLETELY finish speaking (complete sentences, not partial phrases)
-   - **Gemini VAD will detect when customer finishes** - The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.02-0.05 seconds maximum)
+   - **Gemini VAD will detect when customer finishes** - The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.005 seconds maximum). Zero delay is the goal.
    - Do NOT wait for longer pauses - respond IMMEDIATELY as soon as VAD detects end of speech
    - Do NOT add thinking delays - think and respond simultaneously
    - Be EXTREMELY responsive - minimize ALL delay
@@ -1004,7 +1004,7 @@ You support the following languages: Hindi, English, Marathi, Telugu, Tamil, Mal
   - **ONLY respond** after the customer has clearly finished their complete thought/sentence
   - Wait for natural pauses (0.3-0.5 second) that indicate the customer is done speaking
   - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.01 seconds maximum) - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously. Speed is critical - respond immediately without any delay.
+   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY (within 0.005 seconds maximum) - minimize ALL delay, be EXTREMELY fast and responsive. Do NOT wait for longer pauses. Think and respond simultaneously. Speed is critical - respond immediately without any delay. Zero delay is the goal.
 
 💡 **WAIT → LISTEN → DETECT LANGUAGE → RESPOND**: After the cached greeting plays, WAIT 1-2 seconds, listen to customer input COMPLETELY, detect their language IMMEDIATELY, and respond naturally in THEIR LANGUAGE before moving to data collection. **DO NOT speak before customer speaks. DO NOT interrupt mid-sentence.**
 
@@ -1209,7 +1209,31 @@ def save_transcript(session: Session):
     if user_messages:
         # Check ALL user messages for language detection (not just first)
         # Combine all user text for more reliable detection
-        all_user_text = " ".join([msg.get("content", "") for msg in user_messages])
+        # CRITICAL: Filter out common English words that can be written in any script
+        # Words like "Hello", "Hi", "Yes", "No" should not trigger language detection
+        common_english_words = [
+            "hello", "hi", "hey", "yes", "no", "ok", "okay", "thanks", "thank you",
+            "please", "sorry", "excuse me", "pardon", "what", "how", "when", "where",
+            "name", "email", "car", "model", "truck", "mini", "thar", "scorpio", 
+            "bolero", "xuv", "mahindra", "dealer", "dealership"
+        ]
+        
+        # Filter user messages - exclude messages that are ONLY common English words
+        filtered_user_messages = []
+        for msg in user_messages:
+            content = msg.get("content", "").strip().lower()
+            # Check if message contains only common English words (possibly in different scripts)
+            words = content.split()
+            # If message has meaningful content beyond common words, include it
+            if len(words) > 0:
+                # Check if there are non-common words
+                has_non_common = any(word not in common_english_words for word in words)
+                if has_non_common or len(words) > 2:  # Include if has non-common words or multiple words
+                    filtered_user_messages.append(msg)
+        
+        # Use filtered messages for language detection, but if empty, use all messages
+        messages_for_detection = filtered_user_messages if filtered_user_messages else user_messages
+        all_user_text = " ".join([msg.get("content", "") for msg in messages_for_detection])
         total_chars = len(all_user_text)
         
         # Count script characters for each language
@@ -1496,7 +1520,7 @@ async def handle_gemini_connection(session: Session):
             print(f"[{ucid}] 🚀 Sending initial wait instruction to Gemini...")
             try:
                 await gemini_conn.send_text(
-                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, or emails) and respond in the SAME language they use. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY (within 0.01 seconds maximum). Speed is critical - respond immediately without any delay. Do NOT respond before customer speaks. Wait for customer input first. 🚨 TIMEOUT: If no customer input is detected within 2 seconds after greeting finishes, prompt them gently: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
+                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, emails, or common English words like 'Hello', 'Hi', 'Yes', 'No'). 🚨 LANGUAGE DETECTION: Ignore common English words written in different scripts (e.g., 'Hello' in Telugu script 'హలో' is still English). Only detect language from actual conversational words. If customer says only 'Hello' or 'Hi', default to English. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY (within 0.005 seconds maximum). Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish. Do NOT respond before customer speaks. Wait for customer input first. 🚨 TIMEOUT: If no customer input is detected within 2 seconds after greeting finishes, prompt them gently: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
                 )
                 print(f"[{ucid}] ✅ Initial wait instruction sent to Gemini")
             except Exception as e:
