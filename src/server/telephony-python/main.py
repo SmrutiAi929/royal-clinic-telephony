@@ -514,7 +514,7 @@ class Session:
                                 self.timeout_task.cancel()
                             # Schedule timeout check after 3 seconds (increased from 2s for natural flow)
                             self.timeout_task = asyncio.create_task(self._handle_response_timeout())
-                            print(log_msg(f"⏱️  Question detected - timeout check scheduled (6s prompt, 11s transfer) [Data point: {detected_data_point or 'unknown'}]", self.ucid))
+                            print(log_msg(f"⏱️  Question detected - timeout check scheduled (11s prompt, 16s transfer) [Data point: {detected_data_point or 'unknown'}]", self.ucid))
                         else:
                             # Update question text even if timeout not set
                             self.last_question_text = complete_sentence
@@ -621,15 +621,15 @@ class Session:
     async def _handle_response_timeout(self):
         """
         Handle timeout when user doesn't respond to assistant's question.
-        - After 6 seconds: Prompt user again or proceed
-        - After 11 seconds total: Transfer if data collected
+        - After 11 seconds: Prompt user again or proceed
+        - After 16 seconds total: Transfer if data collected
         
         Based on analysis: Users typically need 10-11 seconds from question end to respond.
-        So we wait 6 seconds before first re-prompt, then another 5 seconds before second re-prompt.
+        So we wait 11 seconds before first re-prompt, then another 5 seconds before second re-prompt.
         """
         try:
-            # Wait 6 seconds for user response (increased from 3s - users need 10-11 seconds to process and respond)
-            await asyncio.sleep(6.0)
+            # Wait 11 seconds for user response (users need 10-11 seconds to process and respond)
+            await asyncio.sleep(11.0)
             
             # Check if user responded (timeout was cancelled)
             if self.timeout_task and self.timeout_task.cancelled():
@@ -650,12 +650,12 @@ class Session:
                 print(log_msg(f"✅ User responded after timeout check - cancelling", self.ucid))
                 return
             
-            # No response after 6 seconds - prompt agent to re-prompt (but don't transfer unless all data collected)
+            # No response after 11 seconds - prompt agent to re-prompt (but don't transfer unless all data collected)
             # Only re-prompt once per question to prevent loops
             if self.reprompt_count >= 1:
-                print(log_msg(f"⏱️  No user response after 6s but already re-prompted once - waiting longer", self.ucid))
+                print(log_msg(f"⏱️  No user response after 11s but already re-prompted once - waiting longer", self.ucid))
             else:
-                print(log_msg(f"⏱️  No user response after 6s - prompting agent to re-prompt (attempt {self.reprompt_count + 1})", self.ucid))
+                print(log_msg(f"⏱️  No user response after 11s - prompting agent to re-prompt (attempt {self.reprompt_count + 1})", self.ucid))
                 self.reprompt_count += 1
                 
                 if self.gemini_connection and self.gemini_connection.connected:
@@ -664,13 +664,13 @@ class Session:
                         # CRITICAL: Stay in the same language - do NOT switch languages during timeout re-prompts
                         language_instruction = f"🚨 CRITICAL: Stay in {self.current_language.upper()} language - DO NOT switch languages. Ask the question in {self.current_language.upper()} only."
                         await self.gemini_connection.send_text(
-                            f"🚨 TIMEOUT: No user response detected after 6 seconds. Ask the question ONE MORE TIME in a slightly different way, then wait for response. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
+                            f"🚨 TIMEOUT: No user response detected after 11 seconds. Ask the question ONE MORE TIME in a slightly different way, then wait for response. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If data is incomplete, continue collecting - DO NOT transfer yet."
                         )
                         print(log_msg(f"📤 Timeout instruction sent to agent (language: {self.current_language})", self.ucid))
                     except Exception as e:
                         print(log_msg(f"⚠️  Error sending timeout instruction: {e}", self.ucid))
             
-            # Wait additional 5 seconds (total 11 seconds)
+            # Wait additional 5 seconds (total 16 seconds)
             await asyncio.sleep(5.0)
             
             # Check again if user responded
@@ -687,11 +687,11 @@ class Session:
                     user_responded = True
             
             if user_responded:
-                print(log_msg(f"✅ User responded after 11s timeout - cancelling", self.ucid))
+                print(log_msg(f"✅ User responded after 16s timeout - cancelling", self.ucid))
                 return
             
-            # After 11 seconds total - re-prompt again, but only transfer if all data collected
-            print(log_msg(f"⏱️  No user response after 11s - re-prompting again", self.ucid))
+            # After 16 seconds total - re-prompt again, but only transfer if all data collected
+            print(log_msg(f"⏱️  No user response after 16s - re-prompting again", self.ucid))
             
             # Check if we have all data points by examining recent transcripts
             # This is a fallback - the agent should handle transfer, but we ensure it happens
@@ -700,9 +700,9 @@ class Session:
                     # CRITICAL: Stay in the same language - do NOT switch languages during timeout re-prompts
                     language_instruction = f"🚨 CRITICAL: Stay in {self.current_language.upper()} language - DO NOT switch languages. Ask the question in {self.current_language.upper()} only."
                     await self.gemini_connection.send_text(
-                        f"🚨 CRITICAL TIMEOUT: 11 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
+                        f"🚨 CRITICAL TIMEOUT: 16 seconds elapsed with no user response. Re-prompt the user one more time for the current data point. {language_instruction} 🚨 CRITICAL: ONLY transfer if you have collected ALL 3 data points (Name + Car Model + Email). If you only have Name, or Name + Car Model, or any incomplete combination, DO NOT transfer - continue asking for remaining data points. Transfer ONLY when all 3 are collected."
                     )
-                    print(log_msg(f"📤 Re-prompt instruction sent after 11s timeout (language: {self.current_language})", self.ucid))
+                    print(log_msg(f"📤 Re-prompt instruction sent after 16s timeout (language: {self.current_language})", self.ucid))
                 except Exception as e:
                     print(log_msg(f"⚠️  Error sending force transfer instruction: {e}", self.ucid))
                     
