@@ -299,6 +299,8 @@ class Session:
         self.reprompt_count = 0  # Track how many times we've re-prompted for current question
         self.last_question_text = None  # Track the last question asked to detect repeats
         self.current_data_point = None  # Track which data point is being asked (name/car_model/email)
+        self.last_data_point_asked = None  # Track the last data point asked (NOT reset on user response)
+        self.last_data_point_time = None  # When the last data point was asked
         self.current_language = "english"  # Track current conversation language (default: english)
         
         print(log_msg("📞 New session created", ucid))
@@ -375,6 +377,7 @@ class Session:
                         self.timeout_task = None
                     self.reprompt_count = 0  # Reset reprompt count when user responds
                     self.current_data_point = None  # Reset data point tracking when user responds (they may have answered)
+                    # NOTE: Do NOT reset last_data_point_asked or last_data_point_time - we need these to detect immediate re-asks
                     print(log_msg(f"✅ User responded - timeout cancelled, reprompt count and data point reset", self.ucid))
                 self.transcript_buffer_user = ""
             else:
@@ -465,15 +468,29 @@ class Session:
                         # This prevents agent from immediately repeating questions before user has a chance to respond
                         elif self.last_question_time:
                             time_since_last_question = time.time() - self.last_question_time
-                            # If a question is asked within 2 seconds of the previous question, skip timeout
+                            # If a question is asked within 5 seconds of the previous question, skip timeout
                             # This prevents immediate repetition even if wording is slightly different
-                            if time_since_last_question < 2.0:
+                            if time_since_last_question < 5.0:
                                 should_set_timeout = False
                                 # Cancel existing timeout task if any
                                 if self.timeout_task:
                                     self.timeout_task.cancel()
                                     self.timeout_task = None
                                 print(log_msg(f"⏱️  Question asked too soon ({int(time_since_last_question*1000)}ms) after last question - skipping timeout to prevent immediate repetition", self.ucid))
+                        
+                        # CRITICAL: Check if same data point is being asked again within 8 seconds (even if current_data_point was reset)
+                        # This catches cases where agent asks for same data after user responded but agent didn't understand
+                        elif detected_data_point and self.last_data_point_asked == detected_data_point:
+                            if self.last_data_point_time:
+                                time_since_last_data_point = time.time() - self.last_data_point_time
+                                # If same data point asked within 8 seconds, skip timeout
+                                if time_since_last_data_point < 8.0:
+                                    should_set_timeout = False
+                                    # Cancel existing timeout task if any
+                                    if self.timeout_task:
+                                        self.timeout_task.cancel()
+                                        self.timeout_task = None
+                                    print(log_msg(f"⏱️  Same data point ({detected_data_point}) asked again within {int(time_since_last_data_point*1000)}ms - skipping timeout to prevent repetition loop", self.ucid))
                         
                         # Check if this is asking for the same data point as before (even if wording is different)
                         elif detected_data_point and self.current_data_point == detected_data_point:
@@ -509,6 +526,9 @@ class Session:
                                     self.reprompt_count = 0
                                     print(log_msg(f"⏱️  New data point detected: {detected_data_point} (was: {self.current_data_point}) - resetting reprompt count", self.ucid))
                                 self.current_data_point = detected_data_point
+                                # Track last data point asked (not reset on user response)
+                                self.last_data_point_asked = detected_data_point
+                                self.last_data_point_time = time.time()
                             # Cancel any existing timeout task
                             if self.timeout_task:
                                 self.timeout_task.cancel()
