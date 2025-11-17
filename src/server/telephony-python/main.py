@@ -287,8 +287,11 @@ class Session:
         self.last_assistant_message_time = None  # Timestamp of last assistant message
         
         # Timing tracking for response delay calculation
-        self.user_message_end_time = None  # When user finishes speaking
+        self.user_message_end_time = None  # When user finishes speaking (transcript complete)
+        self.user_last_word_time = None  # When last user transcript word arrived (closer to VAD detection)
         self.assistant_response_start_time = None  # When assistant starts responding
+        self.assistant_first_audio_time = None  # When first audio chunk arrives
+        self.assistant_first_transcript_time = None  # When first transcript word arrives
         
         print(log_msg("📞 New session created", ucid))
     
@@ -316,16 +319,29 @@ class Session:
             else:
                 self.transcript_buffer_user = text
             self.last_transcript_time_user = time.time()
+            # Track when last user word arrived (closer to VAD detection than punctuation)
+            self.user_last_word_time = time.time()
             
             # Check if sentence is complete (ends with punctuation)
             if text.rstrip().endswith(('.', '!', '?')):
                 complete_sentence = self.transcript_buffer_user.strip()
                 if complete_sentence:
-                    # Track when user finishes speaking
+                    # Track when user finishes speaking (transcript complete)
                     self.user_message_end_time = time.time()
                     # Reset assistant response timing for new turn
                     self.assistant_response_start_time = None
-                    print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
+                    self.assistant_first_audio_time = None
+                    self.assistant_first_transcript_time = None
+                    
+                    # Calculate time since last word (VAD detection approximation)
+                    vad_delay_ms = None
+                    if self.user_last_word_time:
+                        vad_delay_ms = int((self.user_message_end_time - self.user_last_word_time) * 1000)
+                    
+                    if vad_delay_ms is not None:
+                        print(log_msg(f"💬 User sentence: {complete_sentence} [VAD→Punctuation: {vad_delay_ms}ms]", self.ucid))
+                    else:
+                        print(log_msg(f"💬 User sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "user")
                 self.transcript_buffer_user = ""
         else:
@@ -341,12 +357,17 @@ class Session:
                 complete_sentence = self.transcript_buffer_assistant.strip()
                 if complete_sentence:
                     # Calculate response delay if this is the first assistant response after user message
-                    response_delay_ms = None
+                    delay_from_punctuation = None
+                    delay_from_last_word = None
                     if self.user_message_end_time and self.assistant_response_start_time:
-                        response_delay_ms = int((self.assistant_response_start_time - self.user_message_end_time) * 1000)
+                        delay_from_punctuation = int((self.assistant_response_start_time - self.user_message_end_time) * 1000)
+                    if self.user_last_word_time and self.assistant_response_start_time:
+                        delay_from_last_word = int((self.assistant_response_start_time - self.user_last_word_time) * 1000)
                     
-                    if response_delay_ms is not None:
-                        print(log_msg(f"💬 Assistant sentence: {complete_sentence} [Response delay: {response_delay_ms}ms]", self.ucid))
+                    if delay_from_last_word is not None and delay_from_punctuation is not None:
+                        print(log_msg(f"💬 Assistant sentence: {complete_sentence} [Response delay from last word: {delay_from_last_word}ms, from punctuation: {delay_from_punctuation}ms]", self.ucid))
+                    elif delay_from_punctuation is not None:
+                        print(log_msg(f"💬 Assistant sentence: {complete_sentence} [Response delay: {delay_from_punctuation}ms]", self.ucid))
                     else:
                         print(log_msg(f"💬 Assistant sentence: {complete_sentence}", self.ucid))
                     self.add_transcript(complete_sentence, "assistant")
@@ -579,8 +600,7 @@ You are a friendly Mahindra car dealership assistant helping customers intereste
      - **ONLY respond** after the customer has clearly finished their complete thought/sentence
      - Wait for Gemini VAD to detect when customer finishes speaking - respond IMMEDIATELY when VAD indicates end of speech
      - Listen for complete sentences, not partial phrases
-   - **Response Timing**: Gemini VAD detects when customer finishes speaking. The MOMENT VAD indicates end of speech, respond INSTANTLY with ZERO delay - be EXTREMELY fast and responsive, minimize ALL delay. Do NOT wait for longer pauses. Think and respond simultaneously. Every microsecond counts - respond as fast as humanly possible. ZERO delay is the goal - respond the instant VAD detects end of speech.
-   - **VAD Note**: The system uses Gemini's built-in voice activity detection - wait for the customer to COMPLETELY finish before responding, don't interrupt mid-sentence, but respond INSTANTLY with ZERO delay as soon as VAD detects they've finished. Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish. NO WAITING - respond immediately.
+   - **Response Timing**: CRITICAL - Respond INSTANTLY with ZERO delay when VAD detects end of speech. NO WAITING. Think while listening, respond the instant they finish. Every microsecond counts - respond as fast as humanly possible. ZERO delay is the goal.
    - **Speaking Pace**: You can speak at a comfortable pace. If the customer asks you to slow down or speaks slowly, adjust your pace accordingly. Let them know they can speak slowly if needed: "Please feel free to speak slowly if you need more time."
    
 3. **Emotional Inflection**: 
@@ -1561,7 +1581,7 @@ async def handle_gemini_connection(session: Session):
             print(f"[{ucid}] 🚀 Sending initial wait instruction to Gemini...")
             try:
                 await gemini_conn.send_text(
-                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, emails, or common English words like 'Hello', 'Hi', 'Yes', 'No'). 🚨 LANGUAGE DETECTION: Ignore common English words written in different scripts (e.g., 'Hello' in Telugu script 'హలో' is still English). Only detect language from actual conversational words. If customer says only 'Hello' or 'Hi', default to English. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond INSTANTLY with ZERO delay. NO WAITING - respond immediately. Speed is critical - respond immediately without any delay. Think while listening, respond the instant they finish. Do NOT respond before customer speaks. Wait for customer input first. 🚨 SPEAKING PACE: You can speak at a comfortable pace. If customer asks you to slow down or speaks slowly, adjust your pace accordingly. Let them know they can speak slowly if needed. 🚨 TIMEOUT: If no customer input is detected within 2 seconds after greeting finishes, prompt them gently: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
+                    "🚨 CRITICAL: DO NOT SPEAK YET. Greeting plays from cache. Wait for customer to speak first. 🚨 RESPONSE TIMING: Respond INSTANTLY with ZERO delay after customer finishes. NO WAITING. Think while listening, respond the instant they finish. 🚨 LANGUAGE: Detect from conversational words only (ignore names/models/emails/common words). 'Hello'/'Hi' defaults to English. 🚨 ACCENT: Indian English accent - match greeting exactly. 🚨 TIMEOUT: If no input within 2s after greeting, prompt: 'How may I help you today?' or 'कैसे मदद कर सकती हूं?'"
                 )
                 print(f"[{ucid}] ✅ Initial wait instruction sent to Gemini")
             except Exception as e:
@@ -1626,8 +1646,22 @@ async def handle_gemini_connection(session: Session):
                             
                             # Track when assistant starts responding (first transcript word after user message)
                             # Note: Audio delta usually arrives first, but transcript is more reliable for timing
-                            if role == "assistant" and session.user_message_end_time and session.assistant_response_start_time is None:
-                                session.assistant_response_start_time = time.time()
+                            if role == "assistant" and session.user_message_end_time:
+                                if session.assistant_first_transcript_time is None:
+                                    session.assistant_first_transcript_time = time.time()
+                                    # Calculate delays from different reference points
+                                    delay_from_punctuation = int((session.assistant_first_transcript_time - session.user_message_end_time) * 1000)
+                                    delay_from_last_word = None
+                                    if session.user_last_word_time:
+                                        delay_from_last_word = int((session.assistant_first_transcript_time - session.user_last_word_time) * 1000)
+                                    
+                                    if delay_from_last_word is not None:
+                                        print(log_msg(f"📝 Assistant transcript started [Delay from last word: {delay_from_last_word}ms, from punctuation: {delay_from_punctuation}ms]", ucid))
+                                    else:
+                                        print(log_msg(f"📝 Assistant transcript started [Delay from punctuation: {delay_from_punctuation}ms]", ucid))
+                                
+                                if session.assistant_response_start_time is None:
+                                    session.assistant_response_start_time = session.assistant_first_transcript_time
                             
                             # Buffer transcripts - accumulate words into complete sentences
                             session.buffer_transcript(text, role)
@@ -1637,11 +1671,22 @@ async def handle_gemini_connection(session: Session):
                         audio_b64 = event.get("audio_base64")
                         if audio_b64 and session.client_ws:
                             # Track when assistant starts responding (first audio chunk after user message)
-                            if session.user_message_end_time and session.assistant_response_start_time is None:
-                                session.assistant_response_start_time = time.time()
-                                # Calculate response delay
-                                response_delay_ms = int((session.assistant_response_start_time - session.user_message_end_time) * 1000)
-                                print(log_msg(f"🎵 Assistant audio started [Response delay: {response_delay_ms}ms]", ucid))
+                            if session.user_message_end_time:
+                                if session.assistant_first_audio_time is None:
+                                    session.assistant_first_audio_time = time.time()
+                                    # Calculate delays from different reference points
+                                    delay_from_punctuation = int((session.assistant_first_audio_time - session.user_message_end_time) * 1000)
+                                    delay_from_last_word = None
+                                    if session.user_last_word_time:
+                                        delay_from_last_word = int((session.assistant_first_audio_time - session.user_last_word_time) * 1000)
+                                    
+                                    if delay_from_last_word is not None:
+                                        print(log_msg(f"🎵 Assistant audio started [Delay from last word: {delay_from_last_word}ms, from punctuation: {delay_from_punctuation}ms]", ucid))
+                                    else:
+                                        print(log_msg(f"🎵 Assistant audio started [Delay from punctuation: {delay_from_punctuation}ms]", ucid))
+                                
+                                if session.assistant_response_start_time is None:
+                                    session.assistant_response_start_time = session.assistant_first_audio_time
                             # AUTO-CAPTURE: Capture greeting audio during bootstrap
                             if session.capturing_greeting:
                                 # Store raw audio (24kHz PCM) for caching
