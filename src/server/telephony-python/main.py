@@ -320,7 +320,18 @@ class Session:
                 self.transcript_buffer_user = text
             self.last_transcript_time_user = time.time()
             # Track when last user word arrived (closer to VAD detection than punctuation)
-            self.user_last_word_time = time.time()
+            # Check if this is a new user turn (assistant was responding)
+            if self.assistant_response_start_time is not None:
+                # Assistant was responding, so this is a new user turn - reset timing and clear assistant buffer
+                self.user_last_word_time = time.time()
+                self.user_message_end_time = None  # Clear old end time
+                # Clear assistant buffer to prevent concatenation with interrupted response
+                if self.transcript_buffer_assistant:
+                    print(log_msg(f"⚠️  Clearing interrupted assistant buffer: '{self.transcript_buffer_assistant}'", self.ucid))
+                    self.transcript_buffer_assistant = ""
+            else:
+                # Continuing in same user turn - update last word time
+                self.user_last_word_time = time.time()
             
             # Check if sentence is complete (ends with punctuation)
             if text.rstrip().endswith(('.', '!', '?')):
@@ -357,12 +368,17 @@ class Session:
                 complete_sentence = self.transcript_buffer_assistant.strip()
                 if complete_sentence:
                     # Calculate response delay if this is the first assistant response after user message
+                    # Only calculate if we have valid timing data (user finished before assistant started)
                     delay_from_punctuation = None
                     delay_from_last_word = None
                     if self.user_message_end_time and self.assistant_response_start_time:
-                        delay_from_punctuation = int((self.assistant_response_start_time - self.user_message_end_time) * 1000)
+                        # Only calculate if assistant started AFTER user finished (positive delay)
+                        if self.assistant_response_start_time >= self.user_message_end_time:
+                            delay_from_punctuation = int((self.assistant_response_start_time - self.user_message_end_time) * 1000)
                     if self.user_last_word_time and self.assistant_response_start_time:
-                        delay_from_last_word = int((self.assistant_response_start_time - self.user_last_word_time) * 1000)
+                        # Only calculate if assistant started AFTER last user word (positive delay)
+                        if self.assistant_response_start_time >= self.user_last_word_time:
+                            delay_from_last_word = int((self.assistant_response_start_time - self.user_last_word_time) * 1000)
                     
                     if delay_from_last_word is not None and delay_from_punctuation is not None:
                         print(log_msg(f"💬 Assistant sentence: {complete_sentence} [Response delay from last word: {delay_from_last_word}ms, from punctuation: {delay_from_punctuation}ms]", self.ucid))
@@ -1649,16 +1665,20 @@ async def handle_gemini_connection(session: Session):
                             if role == "assistant" and session.user_message_end_time:
                                 if session.assistant_first_transcript_time is None:
                                     session.assistant_first_transcript_time = time.time()
-                                    # Calculate delays from different reference points
-                                    delay_from_punctuation = int((session.assistant_first_transcript_time - session.user_message_end_time) * 1000)
+                                    # Calculate delays from different reference points (only if valid)
+                                    delay_from_punctuation = None
                                     delay_from_last_word = None
-                                    if session.user_last_word_time:
+                                    if session.assistant_first_transcript_time >= session.user_message_end_time:
+                                        delay_from_punctuation = int((session.assistant_first_transcript_time - session.user_message_end_time) * 1000)
+                                    if session.user_last_word_time and session.assistant_first_transcript_time >= session.user_last_word_time:
                                         delay_from_last_word = int((session.assistant_first_transcript_time - session.user_last_word_time) * 1000)
                                     
-                                    if delay_from_last_word is not None:
+                                    if delay_from_last_word is not None and delay_from_punctuation is not None:
                                         print(log_msg(f"📝 Assistant transcript started [Delay from last word: {delay_from_last_word}ms, from punctuation: {delay_from_punctuation}ms]", ucid))
-                                    else:
+                                    elif delay_from_punctuation is not None:
                                         print(log_msg(f"📝 Assistant transcript started [Delay from punctuation: {delay_from_punctuation}ms]", ucid))
+                                    else:
+                                        print(log_msg(f"📝 Assistant transcript started [User interrupted]", ucid))
                                 
                                 if session.assistant_response_start_time is None:
                                     session.assistant_response_start_time = session.assistant_first_transcript_time
@@ -1674,16 +1694,20 @@ async def handle_gemini_connection(session: Session):
                             if session.user_message_end_time:
                                 if session.assistant_first_audio_time is None:
                                     session.assistant_first_audio_time = time.time()
-                                    # Calculate delays from different reference points
-                                    delay_from_punctuation = int((session.assistant_first_audio_time - session.user_message_end_time) * 1000)
+                                    # Calculate delays from different reference points (only if valid)
+                                    delay_from_punctuation = None
                                     delay_from_last_word = None
-                                    if session.user_last_word_time:
+                                    if session.assistant_first_audio_time >= session.user_message_end_time:
+                                        delay_from_punctuation = int((session.assistant_first_audio_time - session.user_message_end_time) * 1000)
+                                    if session.user_last_word_time and session.assistant_first_audio_time >= session.user_last_word_time:
                                         delay_from_last_word = int((session.assistant_first_audio_time - session.user_last_word_time) * 1000)
                                     
-                                    if delay_from_last_word is not None:
+                                    if delay_from_last_word is not None and delay_from_punctuation is not None:
                                         print(log_msg(f"🎵 Assistant audio started [Delay from last word: {delay_from_last_word}ms, from punctuation: {delay_from_punctuation}ms]", ucid))
-                                    else:
+                                    elif delay_from_punctuation is not None:
                                         print(log_msg(f"🎵 Assistant audio started [Delay from punctuation: {delay_from_punctuation}ms]", ucid))
+                                    else:
+                                        print(log_msg(f"🎵 Assistant audio started [User interrupted]", ucid))
                                 
                                 if session.assistant_response_start_time is None:
                                     session.assistant_response_start_time = session.assistant_first_audio_time
