@@ -1485,6 +1485,17 @@ async def handle_gemini_connection(session: Session):
             
             print(f"[{ucid}] ✅ Gemini session connected and ready")
             
+            # 🚨 CRITICAL: Send wait instruction IMMEDIATELY after connection, BEFORE any audio is sent
+            # This prevents Gemini from responding to customer input before we're ready
+            print(f"[{ucid}] 🚀 Sending initial wait instruction to Gemini...")
+            try:
+                await gemini_conn.send_text(
+                    "🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. The greeting will be played from cached audio. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language from CONVERSATIONAL WORDS (NOT from names, car models, or emails) and respond in the SAME language they use. If they speak conversational English, respond in English. If they speak conversational Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond IMMEDIATELY (within 0.02-0.05 seconds). Do NOT respond before customer speaks. Wait for customer input first."
+                )
+                print(f"[{ucid}] ✅ Initial wait instruction sent to Gemini")
+            except Exception as e:
+                print(f"[{ucid}] ⚠️  Error sending initial instruction: {e}")
+            
             # Handle Gemini messages
             async for event in gemini_conn.receive_messages():
                 if not session.connected:
@@ -1686,9 +1697,10 @@ async def handle_client(websocket):
                             # Wait for greeting to finish (4.76s) + small buffer
                             await asyncio.sleep(5.0)
                             if session.gemini_connection and session.gemini_connection.is_connected():
-                                print(f"[{ucid}] 🚀 Triggering Gemini to listen and wait for customer input...")
+                                print(f"[{ucid}] 🔔 Reminder: Greeting has finished playing, continue waiting for customer input...")
+                                # Reminder message (initial instruction was already sent when connection was established)
                                 await session.gemini_connection.send_text(
-                                    "The greeting has been played in English. 🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language and respond in the SAME language they use. If they speak English, respond in English. If they speak Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond IMMEDIATELY (within 0.02-0.05 seconds). Do NOT respond before customer speaks. Wait for customer input first."
+                                    "The greeting has finished playing. Continue waiting for customer to speak first. DO NOT repeat the greeting. After customer speaks, detect their language from conversational words and respond accordingly."
                                 )
                             else:
                                 print(f"[{ucid}] ⚠️  Gemini connection not ready, retrying...")
@@ -1696,7 +1708,7 @@ async def handle_client(websocket):
                                 await asyncio.sleep(1.0)
                                 if session.gemini_connection and session.gemini_connection.is_connected():
                                     await session.gemini_connection.send_text(
-                                        "The greeting has been played in English. 🚨🚨🚨 CRITICAL: DO NOT SPEAK YET. Wait and LISTEN for the customer to speak first. DO NOT repeat the greeting. DO NOT say anything until the customer speaks. After the customer speaks, detect their language and respond in the SAME language they use. If they speak English, respond in English. If they speak Hindi, respond in Hindi. 🚨 ACCENT REMINDER: When you do respond, you MUST speak with Indian English accent - match the greeting accent EXACTLY. Sound like an Indian person speaking English, NOT American. 🚨 RESPONSE TIMING: Only AFTER customer finishes speaking, respond IMMEDIATELY (within 0.02-0.05 seconds). Do NOT respond before customer speaks. Wait for customer input first."
+                                        "The greeting has finished playing. Continue waiting for customer to speak first. DO NOT repeat the greeting. After customer speaks, detect their language from conversational words and respond accordingly."
                                     )
                         
                         # Start trigger task in background
