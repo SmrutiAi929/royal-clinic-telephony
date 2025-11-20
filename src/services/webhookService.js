@@ -41,8 +41,8 @@ class WebhookService {
     const storeCode = this.extractStoreCode(transcriptData);
     const customerNumber = this.extractCustomerNumber(transcriptData);
     
-    // Determine dealer routing status and reason
-    const routingInfo = this.determineDealerRouting(resultData, transcriptData);
+    // Determine clinic routing status and reason
+    const routingInfo = this.determineClinicRouting(resultData, transcriptData);
 
     // Handle dropoff information
     const dropoffInfo = this.extractDropoffInfo(resultData, transcriptData);
@@ -68,7 +68,7 @@ class WebhookService {
         welcome: "english", // Always starts in English
         conversational: this.detectConversationalLanguage(transcriptData)
       },
-      dealer_routing: {
+      clinic_routing: {
         status: routingInfo.status,
         reason: routingInfo.reason,
         time: routingInfo.time
@@ -154,15 +154,15 @@ class WebhookService {
   }
 
   /**
-   * Determine dealer routing status and reason
+   * Determine clinic routing status and reason
    */
-  determineDealerRouting(resultData, transcriptData) {
+  determineClinicRouting(resultData, transcriptData) {
     const conversation = transcriptData?.conversation || [];
     const overallStatus = resultData.extracted_data?.overall_status || 'incomplete';
     const dataPoints = resultData.extracted_data?.data_points || {};
     
-    // Check if customer explicitly requested to speak to dealer
-    const customerRequestedDealer = this.didCustomerRequestDealer(conversation);
+    // Check if customer explicitly requested to speak to clinic staff
+    const customerRequestedClinicStaff = this.didCustomerRequestClinicStaff(conversation);
     
     // Check if agent decided to route due to understanding issues
     const hadUnderstandingIssues = this.hadUnderstandingIssues(resultData, conversation);
@@ -172,13 +172,13 @@ class WebhookService {
     let reason = "";
     let time = "";
     
-    if (customerRequestedDealer.requested) {
-      // Customer specifically asked to talk to dealer
+    if (customerRequestedClinicStaff.requested) {
+      // Customer specifically asked to talk to clinic staff
       status = true;
       reason = "User decided";
-      time = customerRequestedDealer.timestamp;
+      time = customerRequestedClinicStaff.timestamp;
     } else if (overallStatus === 'complete') {
-      // All data collected successfully - route to dealer
+      // All data collected successfully - route to clinic staff
       status = true;
       reason = "call completed";
       time = transcriptData?.end_time ? 
@@ -204,21 +204,21 @@ class WebhookService {
   }
 
   /**
-   * Check if customer explicitly requested to speak to a dealer
+   * Check if customer explicitly requested to speak to clinic staff
    */
-  didCustomerRequestDealer(conversation) {
+  didCustomerRequestClinicStaff(conversation) {
     const userMessages = conversation.filter(entry => entry.speaker === 'user');
     
-    const dealerRequestPatterns = [
-      /\b(dealer|agent|person|human|representative|sales|executive)\b/i,
+    const clinicStaffRequestPatterns = [
+      /\b(doctor|staff|person|human|representative|receptionist|nurse)\b/i,
       /\b(talk to|speak to|connect me|transfer me)\b/i,
       /\b(someone|anybody|koi|kisi se)\b/i,
-      /\b(vyakti|insaan|dealer se|sales se)\b/i // Hindi patterns
+      /\b(vyakti|insaan|doctor se|staff se)\b/i // Hindi patterns
     ];
     
     for (const message of userMessages) {
       const text = message.text.toLowerCase();
-      const hasMultiplePatterns = dealerRequestPatterns.filter(pattern => pattern.test(text)).length >= 2;
+      const hasMultiplePatterns = clinicStaffRequestPatterns.filter(pattern => pattern.test(text)).length >= 2;
       
       if (hasMultiplePatterns) {
         return {
@@ -282,15 +282,12 @@ class WebhookService {
     }
 
     // Map internal dropoff events to Single Interface actions
-    // Supports: ivr, name, model, email, qq1, qq2 (qualifying questions)
+    // Supports: ivr, name, contact, service, appointment
     const actionMap = {
       'name_request': 'name',
-      'model_request': 'model', 
-      'email_request': 'email',
-      'qualifying_question_1': 'qq1',
-      'qualifying_question_2': 'qq2',
-      'qq1': 'qq1',
-      'qq2': 'qq2',
+      'contact_request': 'contact',
+      'service_request': 'service',
+      'appointment_request': 'appointment',
       'greeting': 'ivr',
       'initial_greeting': 'ivr',
       'welcome': 'ivr'
@@ -327,25 +324,25 @@ class WebhookService {
       dropoffTime = this.formatTimestamp(lastAssistantMessage.timestamp);
       
       // Determine dropoff stage based on what data we have and what was being asked
-      if (!dataPoints.full_name?.value) {
+      if (!dataPoints.patient_name?.value) {
         dropoffAction = "name";
-      } else if (!dataPoints.car_model?.value) {
-        dropoffAction = "model";
-      } else if (!dataPoints.email_id?.value) {
-        dropoffAction = "email";
+      } else if (!dataPoints.contact_number?.value) {
+        dropoffAction = "contact";
+      } else if (!dataPoints.service_interest?.value) {
+        dropoffAction = "service";
+      } else if (!dataPoints.preferred_datetime?.value) {
+        dropoffAction = "appointment";
       } else {
         // Check the last question being asked
         const questionText = lastAssistantMessage.text.toLowerCase();
         if (questionText.includes('name') || questionText.includes('naam')) {
           dropoffAction = "name";
-        } else if (questionText.includes('model') || questionText.includes('car') || questionText.includes('vehicle')) {
-          dropoffAction = "model";
-        } else if (questionText.includes('email') || questionText.includes('mail')) {
-          dropoffAction = "email";
-        } else if (questionText.includes('qualifying') || questionText.includes('qq1')) {
-          dropoffAction = "qq1";
-        } else if (questionText.includes('qq2')) {
-          dropoffAction = "qq2";
+        } else if (questionText.includes('contact') || questionText.includes('phone') || questionText.includes('number')) {
+          dropoffAction = "contact";
+        } else if (questionText.includes('service') || questionText.includes('treatment') || questionText.includes('consultation')) {
+          dropoffAction = "service";
+        } else if (questionText.includes('appointment') || questionText.includes('date') || questionText.includes('time')) {
+          dropoffAction = "appointment";
         } else {
           dropoffAction = "ivr";
         }
@@ -554,41 +551,30 @@ class WebhookService {
   }
 
   /**
-   * Normalize car model names to standard format
-   * Fixes issues like "380" -> "3XO", "3xo" -> "3XO", etc.
+   * Normalize service interest to standard format
+   * Cleans up common variations and misspellings
    */
-  normalizeCarModel(modelName) {
-    if (!modelName || typeof modelName !== 'string') {
-      return modelName;
+  normalizeServiceInterest(serviceName) {
+    if (!serviceName || typeof serviceName !== 'string') {
+      return serviceName;
     }
     
-    const normalized = modelName.trim();
+    const normalized = serviceName.trim();
     
-    // Normalize 3XO variations
-    if (/^380$/i.test(normalized) || /^3xo$/i.test(normalized)) {
-      return "3XO";
+    // Normalize common service name variations
+    // Dental variations
+    if (/^dental$/i.test(normalized) || /^dentistry$/i.test(normalized)) {
+      return "Dental";
     }
     
-    // Normalize Scorpio misspellings (Scopio -> Scorpio)
-    if (/^scopio$/i.test(normalized)) {
-      return "Scorpio";
+    // Dermatology variations
+    if (/^skin$/i.test(normalized) || /^dermatology$/i.test(normalized)) {
+      return "Dermatology";
     }
     
-    // Normalize BE6E variations
-    if (/^be6e$/i.test(normalized)) {
-      return "BE6E";
-    }
-    
-    // Normalize XEV 9E variations - CRITICAL: XEV 9E is the correct EV model, NOT XUV 9E
-    // If customer says "XUV 9E", they likely mean "XEV 9E" (the Mahindra EV model)
-    if (/^xev\s*9e$/i.test(normalized) || /^xev9e$/i.test(normalized) || /^xuv\s*9e$/i.test(normalized) || /^xuv9e$/i.test(normalized)) {
-      return "XEV 9E";
-    }
-    
-    // Handle "mini truck" or "minitruck" - these are not Mahindra models, but capture as-is
-    // The agent should have redirected, but if captured, normalize to "Mini Truck"
-    if (/^mini\s*truck$/i.test(normalized) || /^minitruck$/i.test(normalized)) {
-      return "Mini Truck";
+    // Hair restoration variations
+    if (/^hair$/i.test(normalized) || /^hair transplant$/i.test(normalized)) {
+      return "Hair Restoration";
     }
     
     // Return original if no normalization needed
@@ -602,49 +588,54 @@ class WebhookService {
     const responseData = [];
     const dataPoints = resultData.extracted_data?.data_points || {};
     
-    // Name field
-    if (dataPoints.full_name || this.wasAttempted('full_name', resultData)) {
+    // Patient name field
+    if (dataPoints.patient_name || this.wasAttempted('patient_name', resultData)) {
       responseData.push({
         key_label: "What's your name",
-        key_value: "name",
-        key_response: dataPoints.full_name?.value || "",
-        attempts: dataPoints.full_name?.attempts || 0,
-        attempts_details: this.extractAttemptDetails('full_name', transcriptData),
-        remarks: dataPoints.full_name?.status || "not_attempted"
+        key_value: "patient_name",
+        key_response: dataPoints.patient_name?.value || "",
+        attempts: dataPoints.patient_name?.attempts || 0,
+        attempts_details: this.extractAttemptDetails('patient_name', transcriptData),
+        remarks: dataPoints.patient_name?.status || "not_attempted"
       });
     }
 
-    // Car model field - normalize model name
-    if (dataPoints.car_model || this.wasAttempted('car_model', resultData)) {
-      const rawModel = dataPoints.car_model?.value || "";
-      const normalizedModel = this.normalizeCarModel(rawModel);
-      
+    // Contact number field
+    if (dataPoints.contact_number || this.wasAttempted('contact_number', resultData)) {
       responseData.push({
-        key_label: "Which model you are looking for",
-        key_value: "model", 
-        key_response: normalizedModel,
-        attempts: dataPoints.car_model?.attempts || 0,
-        attempts_details: this.extractAttemptDetails('car_model', transcriptData),
-        remarks: dataPoints.car_model?.status || "not_attempted"
+        key_label: "What is your contact number",
+        key_value: "contact_number", 
+        key_response: dataPoints.contact_number?.value || "",
+        attempts: dataPoints.contact_number?.attempts || 0,
+        attempts_details: this.extractAttemptDetails('contact_number', transcriptData),
+        remarks: dataPoints.contact_number?.status || "not_attempted"
       });
     }
 
-    // Email field - ensure email is properly extracted
-    if (dataPoints.email_id || this.wasAttempted('email_id', resultData)) {
-      let emailValue = dataPoints.email_id?.value || "";
-      
-      // If email is empty but was attempted, try to extract from conversation
-      if (!emailValue && transcriptData?.conversation) {
-        emailValue = this.extractEmailFromConversation(transcriptData.conversation);
-      }
+    // Service interest field - normalize service name
+    if (dataPoints.service_interest || this.wasAttempted('service_interest', resultData)) {
+      const rawService = dataPoints.service_interest?.value || "";
+      const normalizedService = this.normalizeServiceInterest(rawService);
       
       responseData.push({
-        key_label: "What is your email id",
-        key_value: "email",
-        key_response: emailValue,
-        attempts: dataPoints.email_id?.attempts || 0,
-        attempts_details: this.extractAttemptDetails('email_id', transcriptData),
-        remarks: dataPoints.email_id?.status || "not_attempted"
+        key_label: "What service are you interested in",
+        key_value: "service_interest",
+        key_response: normalizedService,
+        attempts: dataPoints.service_interest?.attempts || 0,
+        attempts_details: this.extractAttemptDetails('service_interest', transcriptData),
+        remarks: dataPoints.service_interest?.status || "not_attempted"
+      });
+    }
+
+    // Preferred datetime field
+    if (dataPoints.preferred_datetime || this.wasAttempted('preferred_datetime', resultData)) {
+      responseData.push({
+        key_label: "When would you like to schedule your appointment",
+        key_value: "preferred_datetime",
+        key_response: dataPoints.preferred_datetime?.value || "",
+        attempts: dataPoints.preferred_datetime?.attempts || 0,
+        attempts_details: this.extractAttemptDetails('preferred_datetime', transcriptData),
+        remarks: dataPoints.preferred_datetime?.status || "not_attempted"
       });
     }
 
@@ -652,21 +643,21 @@ class WebhookService {
   }
 
   /**
-   * Extract email from conversation if not captured in data points
+   * Extract contact number from conversation if not captured in data points
    */
-  extractEmailFromConversation(conversation) {
+  extractContactNumberFromConversation(conversation) {
     if (!conversation || !Array.isArray(conversation)) {
       return "";
     }
     
-    // Look for email patterns in user messages
-    const emailPattern = /([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i;
+    // Look for phone number patterns in user messages (Indian format: +91XXXXXXXXXX or 10 digits)
+    const phonePattern = /(\+?91[\s-]?[0-9]{10})/i;
     
     for (const entry of conversation) {
       if (entry.speaker === 'user' && entry.text) {
-        const match = entry.text.match(emailPattern);
+        const match = entry.text.match(phonePattern);
         if (match) {
-          return match[1];
+          return match[1].replace(/[\s-]/g, '');
         }
       }
     }
@@ -716,9 +707,10 @@ class WebhookService {
    */
   isQuestionRelevant(questionText, dataType) {
     const patterns = {
-      'full_name': /name|your name|what.*name|naam/i,
-      'car_model': /model|car|vehicle|gaadi|which.*looking/i,
-      'email_id': /email|mail|email.*id|mail.*id/i
+      'patient_name': /name|your name|what.*name|naam|patient.*name/i,
+      'contact_number': /contact|phone|mobile|number|phone.*number|contact.*number/i,
+      'service_interest': /service|treatment|consultation|what.*looking|which.*service|what.*need/i,
+      'preferred_datetime': /appointment|date|time|when|schedule|preferred.*time|preferred.*date/i
     };
     
     return patterns[dataType]?.test(questionText) || false;
